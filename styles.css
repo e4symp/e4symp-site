@@ -1,113 +1,266 @@
 :root {
-  --bg: #0a0a0c;
-  --surface: #121216;
-  --border: #23232b;
-  --text: #f4f4f6;
-  --muted: #9a9aa6;
-  --accent: #e4e4ec;
+  --color-ivory-light: #faf9f5;
+  --color-ivory-medium: #f0eee6;
+  --color-cloud-light: #d1cfc5;
+  --color-cloud-medium: #b0aea5;
+  --color-slate-light: #5e5d59;
+  --color-slate-dark: #1f1e1d;
+
+  --max-width-narrow: 38.75rem;
+  --gap-md: 1.25rem;
+  --margin-sm: 1.3em;
+  --margin-lg: 3em;
+  --font-weight-semibold: 600;
+  --font-size-h3: 1.2em;
+  --line-height-heading: 1.2;
+
+  /* Default Bright (Light) Mode */
+  color-scheme: light;
+  --theme-background: var(--color-ivory-medium);
+  --theme-text: var(--color-slate-dark);
+  --theme-text-secondary: var(--color-slate-light);
+  --theme-text-link-hover: var(--color-slate-light);
+  --theme-border: var(--color-cloud-light);
+  --switch-knob-x: 0px;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* Light OS + toggled checked => Dark Mode */
+:root:has(#color-mode-toggle:checked) {
+  color-scheme: dark;
+  --theme-background: var(--color-slate-dark);
+  --theme-text: var(--color-ivory-medium);
+  --theme-text-secondary: var(--color-cloud-medium);
+  --theme-text-link-hover: var(--color-cloud-medium);
+  --theme-border: var(--color-slate-light);
+  --switch-knob-x: 20px;
+}
+
+/* Dark OS default => Dark Mode */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --theme-background: var(--color-slate-dark);
+    --theme-text: var(--color-ivory-medium);
+    --theme-text-secondary: var(--color-cloud-medium);
+    --theme-text-link-hover: var(--color-cloud-medium);
+    --theme-border: var(--color-slate-light);
+    --switch-knob-x: 20px;
+  }
+
+  /* Dark OS + toggled checked => Bright (Light) Mode */
+  :root:has(#color-mode-toggle:checked) {
+    color-scheme: light;
+    --theme-background: var(--color-ivory-medium);
+    --theme-text: var(--color-slate-dark);
+    --theme-text-secondary: var(--color-slate-light);
+    --theme-text-link-hover: var(--color-slate-light);
+    --theme-border: var(--color-cloud-light);
+    --switch-knob-x: 0px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  background-color: var(--theme-background);
+}
+
 body {
-  background: radial-gradient(circle at top, #15151c 0%, var(--bg) 60%);
-  color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 32px 20px;
+  margin: 0;
+  background-color: var(--theme-background);
+  color: var(--theme-text);
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Noto Serif CJK SC", "Songti SC", serif;
+  font-size: 1.25rem;
+  font-weight: 400;
+  line-height: 1.6;
+  transition: background-color 0.2s, color 0.2s;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
-main {
+
+/* SiteHeader (pixel-exact to darioamodei.com) */
+.site-header {
+  position: relative;
+  z-index: 5;
+  background-color: var(--theme-background);
+  margin: 15px 0 25px;
+  padding: 15px 0 10px;
+  transition: transform 0.3s cubic-bezier(0.165, 0.84, 0.44, 1), background-color 0.2s;
+}
+
+.site-header-bar {
   width: 100%;
-  max-width: 560px;
-  background: rgba(18, 18, 22, 0.85);
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  padding: 36px 28px;
-  backdrop-filter: blur(12px);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-}
-.header {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  margin-bottom: 24px;
-}
-.avatar {
-  width: 84px;
-  height: 84px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  flex-shrink: 0;
-}
-.title-block h1 {
-  font-size: 1.65rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}
-.title-block p {
-  color: var(--muted);
-  font-size: 0.92rem;
-  margin-top: 6px;
-}
-.notice {
-  font-size: 0.86rem;
-  line-height: 1.55;
-  color: var(--muted);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 24px;
-}
-.notice strong { color: var(--text); font-weight: 600; }
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.link-card {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.02);
-  text-decoration: none;
-  color: var(--text);
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
-}
-a.link-card:hover {
-  border-color: #464656;
-  background: rgba(255, 255, 255, 0.05);
-  transform: translateY(-1px);
-}
-.platform {
-  font-size: 0.76rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
-.handle {
-  font-size: 0.94rem;
-  font-weight: 500;
-  color: var(--accent);
-}
-footer {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
+  max-width: var(--max-width-narrow);
+  padding-inline: var(--gap-md);
+  margin-inline: auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.8rem;
-  color: var(--muted);
 }
-@media (max-width: 480px) {
-  .grid { grid-template-columns: 1fr; }
-  .header { flex-direction: column; text-align: center; }
+
+.site-title {
+  font-size: 1.44em;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: flex-end;
+  color: var(--theme-text);
+}
+
+.site-title:hover {
+  color: var(--theme-text);
+}
+
+/* ColorModeToggle (pure CSS, zero JS, pixel-exact 40x20 pill + 14x14 knob) */
+.color-mode-switch {
+  width: 40px;
+  height: 20px;
+  display: inline-block;
+  position: relative;
+  transform: translateY(-2px);
+  flex-shrink: 0;
+}
+
+.color-mode-checkbox {
+  opacity: 0;
+  appearance: none;
+  width: 0;
+  height: 0;
+  margin: 0;
+  position: absolute;
+}
+
+.color-mode-label {
+  border: 1px solid var(--color-slate-dark);
+  background-color: var(--color-ivory-light);
+  cursor: pointer;
+  border-radius: 2rem;
+  position: absolute;
+  inset: 0;
+}
+
+.color-mode-label::before {
+  content: "";
+  background-color: var(--color-slate-dark);
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  transition: transform 0.2s;
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  transform: translateX(var(--switch-knob-x));
+}
+
+.color-mode-checkbox:focus-visible + .color-mode-label {
+  outline: 2px solid var(--theme-text);
+  outline-offset: 2px;
+}
+
+/* PageShell container */
+.page-container {
+  width: 100%;
+  max-width: var(--max-width-narrow);
+  padding-inline: var(--gap-md);
+  margin-inline: auto;
+}
+
+/* HomeIntro */
+.home-intro p {
+  margin: 0 0 1em;
+  text-wrap: pretty;
+}
+
+.home-intro p:last-child {
+  margin-bottom: 0;
+}
+
+/* LinkList sections */
+.link-section {
+  margin-top: var(--margin-sm);
+}
+
+.link-section:last-child {
+  margin-bottom: var(--margin-lg);
+}
+
+.link-heading {
+  font-size: var(--font-size-h3);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-heading);
+  margin: 0 0 0.7em;
+}
+
+.link-list {
+  display: flex;
+  flex-flow: column;
+  gap: 0.8em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-item {
+  margin: 0;
+  padding-left: 1em;
+}
+
+.link-item::before {
+  content: "\2022";
+  margin-left: -0.7em;
+  margin-right: 0.3em;
+  display: inline-block;
+}
+
+.link-anchor {
+  margin-right: 0.25em;
+}
+
+.link-note {
+  color: var(--theme-text-secondary);
+}
+
+a {
+  color: var(--theme-text);
+  text-decoration: underline;
+  text-underline-offset: 0.1em;
+  text-decoration-thickness: 0.08em;
+  transition: color 0.2s linear;
+}
+
+a:hover {
+  color: var(--theme-text-link-hover);
+}
+
+a:focus-visible {
+  outline: 2px solid var(--theme-text);
+  outline-offset: 2px;
+}
+
+/* Responsive breakpoints (exact match to darioamodei.com) */
+@media (max-width: 991px) {
+  .site-header {
+    position: sticky;
+    top: 0;
+  }
+
+  .site-header-bar,
+  .page-container {
+    width: 80%;
+    max-width: none;
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 479px) {
+  .site-header-bar,
+  .page-container {
+    width: 95%;
+  }
 }
