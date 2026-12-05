@@ -1,4 +1,4 @@
-Contact: mailto:e4symp@gmail.com
+Contact: https://github.com/e4symp
 Expires: 2027-11-28T00:00:00Z
 Preferred-Languages: en
 Canonical: https://e4symp.com/.well-known/security.txt
