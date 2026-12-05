@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open-Sourcing a Canonical Identity Site — e4symp</title>
+  <meta name="description" content="How the e4symp identity site was prepared for open source: brand isolation, a history audit, metadata stripping, and a deliberately small attack surface.">
+  <link rel="canonical" href="https://e4symp.com/notes/open-sourcing-a-canonical-identity-site/">
+  <meta property="og:title" content="Open-Sourcing a Canonical Identity Site">
+  <meta property="og:description" content="Brand isolation, sanitization, and restraint, applied to a static identity site.">
+  <meta property="og:url" content="https://e4symp.com/notes/open-sourcing-a-canonical-identity-site/">
+  <meta property="og:type" content="article">
+  <link rel="stylesheet" href="/styles.css?v=3">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-bar">
+      <a class="site-title" href="/">e4symp</a>
+      <span class="color-mode-switch">
+        <input type="checkbox" id="color-mode-toggle" class="color-mode-checkbox" aria-label="Dark mode">
+        <label for="color-mode-toggle" class="color-mode-label" title="Toggle bright / dark mode"></label>
+      </span>
+    </div>
+  </header>
+
+  <main>
+    <article>
+      <div class="page-container">
+        <h1 class="note-title">Open-Sourcing a Canonical Identity Site: Brand Isolation, Sanitization, and Restraint</h1>
+        <p class="note-meta">Engineering note · 2026-12-05</p>
+
+        <div class="note-body">
+          <p>
+            An identity site has one job: tell a reader which accounts are real. Publishing its source makes that claim auditable. The cost is that every file, and every commit behind it, becomes public. This note records how the e4symp site was prepared for that, and what was left out.
+          </p>
+
+          <h2>What the site is</h2>
+          <p>
+            Static HTML and one stylesheet, served from Cloudflare Pages. There is no JavaScript, no framework, no web font and no analytics. The light/dark switch is a checkbox and a <code>:has()</code> selector. The whole repository is a handful of files, which is what makes a full audit cheap.
+          </p>
+
+          <h2>Brand isolation</h2>
+          <p>
+            The repository describes one identity and nothing else. No other brand, project or account is referenced in files, links, metadata or history. A canonical index is only useful if it is unambiguous, so the source follows the same rule as the site: a short list of verified profiles, and a statement that anything unlisted is an impersonation.
+          </p>
+
+          <h2>Sanitization</h2>
+          <p>
+            Publishing is fail-closed: if a file is not clearly safe, it does not go in. The audit covered three surfaces.
+          </p>
+          <ul>
+            <li><strong>Tracked files.</strong> Searched for credentials, key material, tokens, internal hostnames, IP addresses and local absolute paths.</li>
+            <li><strong>History.</strong> Every past diff was searched with the same patterns, and commit authorship was checked. A repository with a clean history can be published as is. One with a leaked secret should be republished from a fresh commit instead of force-pushed.</li>
+            <li><strong>Assets.</strong> The avatar was checked at the byte level for EXIF, GPS and XMP segments. Only the basic JFIF header and a colour profile remain.</li>
+          </ul>
+          <p>
+            Local-only files, such as agent instructions, editor droppings and environment files, are excluded with <code>.gitignore</code> rather than by discipline alone.
+          </p>
+
+          <h2>Restraint in the security headers</h2>
+          <p>
+            Because the site needs nothing dynamic, the headers can forbid almost everything:
+          </p>
+          <pre><code>Content-Security-Policy: default-src 'self'; script-src 'none';
+  object-src 'none'; frame-ancestors 'none'; form-action 'none'
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+X-Content-Type-Options: nosniff
+Cross-Origin-Opener-Policy: same-origin</code></pre>
+          <p>
+            With <code>script-src 'none'</code>, a future change cannot quietly add a tracker without also editing this file, and that edit would show up in review. The policy is the contract, and open source lets anyone check it. The same reasoning applies to the contact point: <code>security.txt</code> lists one deliberately public address and an expiry date.
+          </p>
+
+          <h2>What stays out</h2>
+          <ul>
+            <li>Credentials, private keys, cookies and environment files.</li>
+            <li>Internal infrastructure details and operational runbooks.</li>
+            <li>Unpublished drafts and other people's data.</li>
+            <li>Third-party scripts of any kind.</li>
+          </ul>
+
+          <h2>Takeaway</h2>
+          <p>
+            Open-sourcing is easiest when the system is already small. Most of the work was not adding anything. It was confirming that there was nothing to remove, and writing down why. The source is released under the MIT License.
+          </p>
+        </div>
+
+        <p class="note-footer"><a href="/">← Back to e4symp</a></p>
+      </div>
+    </article>
+  </main>
+</body>
+</html>

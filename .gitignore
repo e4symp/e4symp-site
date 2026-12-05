@@ -1,0 +1,10 @@
+.DS_Store
+AGENTS.md
+.env
+.env.*
+*.pem
+*.key
+*.log
+*.swp
+*~
+*.zip
