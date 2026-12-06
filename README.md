@@ -23,9 +23,13 @@ python3 -m http.server 8080
 
 Open <http://127.0.0.1:8080/>. Any static file server works. Note that `_headers` and `_redirects` only take effect on Cloudflare Pages.
 
+## Build and deploy
+
+There is no build step. Cloudflare Pages settings: framework preset `None`, build command empty, output directory `/` (repo root). Pushing to the production branch publishes the files as they are.
+
 ## Privacy and security headers
 
-`_headers` sets a strict Content-Security-Policy (`default-src 'self'`, `script-src 'none'`, `frame-ancestors 'none'`, `form-action 'none'`), HSTS, `nosniff`, `X-Frame-Options: DENY`, a restrictive Referrer-Policy and Permissions-Policy, and cross-origin isolation headers. Nothing is loaded from third parties and nothing is collected.
+`_headers` sets a strict Content-Security-Policy (`default-src 'self'`, `script-src 'none'`, `frame-ancestors 'none'`, `form-action 'none'`), HSTS, `nosniff`, `X-Frame-Options: DENY`, a restrictive Referrer-Policy and Permissions-Policy, and `Cross-Origin-Opener-Policy: same-origin` (COOP only; no COEP/CORP headers are set). Nothing is loaded from third parties and nothing is collected.
 
 To report a vulnerability, see [security.txt](./.well-known/security.txt).
 
