@@ -10,20 +10,21 @@
   <meta property="og:description" content="Brand isolation, sanitization, and restraint, applied to a static identity site.">
   <meta property="og:url" content="https://e4symp.com/notes/open-sourcing-a-canonical-identity-site/">
   <meta property="og:type" content="article">
-  <link rel="stylesheet" href="/styles.css?v=3">
+  <link rel="stylesheet" href="/styles.css?v=4">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="site-header-bar">
       <a class="site-title" href="/">e4symp</a>
       <span class="color-mode-switch">
-        <input type="checkbox" id="color-mode-toggle" class="color-mode-checkbox" aria-label="Dark mode">
+        <input type="checkbox" id="color-mode-toggle" class="color-mode-checkbox" aria-label="Invert system color scheme">
         <label for="color-mode-toggle" class="color-mode-label" title="Toggle bright / dark mode"></label>
       </span>
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <article>
       <div class="page-container">
         <h1 class="note-title">Open-Sourcing a Canonical Identity Site: Brand Isolation, Sanitization, and Restraint</h1>
@@ -61,7 +62,8 @@
           <p>
             Because the site needs nothing dynamic, the headers can forbid almost everything:
           </p>
-          <pre><code>Content-Security-Policy: default-src 'self'; script-src 'none';
+          <pre tabindex="0" role="region" aria-label="Security headers"><code>Content-Security-Policy: default-src 'none'; script-src 'none';
+  style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none';
   object-src 'none'; frame-ancestors 'none'; form-action 'none'
 Strict-Transport-Security: max-age=31536000; includeSubDomains
 X-Content-Type-Options: nosniff

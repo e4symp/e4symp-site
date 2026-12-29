@@ -15,6 +15,10 @@ _headers  _redirects       Cloudflare Pages security headers and host redirects
 .well-known/security.txt   public security contact
 ```
 
+## Offline verification
+
+Run `python3 -B tests/verify_site.py` from the repository root. The checks use only the standard library and do not fetch external links or inspect live response headers. Bump the stylesheet query version on every page when changing CSS. HTML and CSS require revalidation.
+
 ## Local preview
 
 ```bash
@@ -29,7 +33,7 @@ There is no build step. Cloudflare Pages settings: framework preset `None`, buil
 
 ## Privacy and security headers
 
-`_headers` sets a strict Content-Security-Policy (`default-src 'self'`, `script-src 'none'`, `frame-ancestors 'none'`, `form-action 'none'`), HSTS, `nosniff`, `X-Frame-Options: DENY`, a restrictive Referrer-Policy and Permissions-Policy, and `Cross-Origin-Opener-Policy: same-origin` (COOP only; no COEP/CORP headers are set). Nothing is loaded from third parties and nothing is collected.
+`_headers` sets a strict Content-Security-Policy (`default-src 'none'`, `script-src 'none'`, `frame-ancestors 'none'`, `form-action 'none'`), HSTS, `nosniff`, `X-Frame-Options: DENY`, a restrictive Referrer-Policy and Permissions-Policy, and `Cross-Origin-Opener-Policy: same-origin` (COOP only; no COEP/CORP headers are set). Nothing is loaded from third parties and nothing is collected.
 
 To report a vulnerability, see [security.txt](./.well-known/security.txt).
 

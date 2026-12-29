@@ -66,6 +66,8 @@
 }
 
 html {
+  scroll-padding-top: 5rem;
+  overflow-wrap: anywhere;
   -webkit-text-size-adjust: 100%;
   background-color: var(--theme-background);
 }
@@ -104,6 +106,7 @@ body {
 }
 
 .site-title {
+  margin: 0;
   font-size: 1.44em;
   font-weight: var(--font-weight-semibold);
   line-height: 1;
@@ -130,8 +133,10 @@ body {
 .color-mode-checkbox {
   opacity: 0;
   appearance: none;
-  width: 0;
-  height: 0;
+  inset: -12px -2px;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
   margin: 0;
   position: absolute;
 }
@@ -238,30 +243,17 @@ a:hover {
   color: var(--theme-text-link-hover);
 }
 
-a:focus-visible {
+a:focus-visible,
+pre:focus-visible {
   outline: 2px solid var(--theme-text);
   outline-offset: 2px;
 }
 
-/* Responsive breakpoints (exact match to darioamodei.com) */
+/* Keep the reading column continuous across breakpoints. */
 @media (max-width: 991px) {
   .site-header {
     position: sticky;
     top: 0;
-  }
-
-  .site-header-bar,
-  .page-container {
-    width: 80%;
-    max-width: none;
-    padding-inline: 10px;
-  }
-}
-
-@media (max-width: 479px) {
-  .site-header-bar,
-  .page-container {
-    width: 95%;
   }
 }
 
@@ -306,7 +298,9 @@ a:focus-visible {
 }
 
 .note-body pre {
+  max-width: 100%;
   overflow-x: auto;
+  overflow-wrap: normal;
   margin: 0 0 1em;
   padding: 0.8em 1em;
   border: 1px solid var(--theme-border);
@@ -320,4 +314,24 @@ a:focus-visible {
 
 .note-footer {
   margin: var(--margin-lg) 0;
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 10;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.4em;
+  background: var(--theme-background);
+  transform: translateY(-150%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none;
+  }
 }

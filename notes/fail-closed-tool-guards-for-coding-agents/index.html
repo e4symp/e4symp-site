@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fail-Closed Tool Guards for Coding Agents: Why Deny-by-Default Beats Prompt Rules — e4symp</title>
+  <meta name="description" content="How a zero-dependency Python hook checks coding agent tool calls, handles shell wrappers, and denies uncertain actions before execution.">
+  <link rel="canonical" href="https://e4symp.com/notes/fail-closed-tool-guards-for-coding-agents/">
+  <meta property="og:title" content="Fail-Closed Tool Guards for Coding Agents: Why Deny-by-Default Beats Prompt Rules">
+  <meta property="og:description" content="How a zero-dependency Python hook checks coding agent tool calls, handles shell wrappers, and denies uncertain actions before execution.">
+  <meta property="og:url" content="https://e4symp.com/notes/fail-closed-tool-guards-for-coding-agents/">
+  <meta property="og:type" content="article">
+  <link rel="stylesheet" href="/styles.css?v=4">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="site-header-bar">
+      <a class="site-title" href="/">e4symp</a>
+      <span class="color-mode-switch">
+        <input type="checkbox" id="color-mode-toggle" class="color-mode-checkbox" aria-label="Invert system color scheme">
+        <label for="color-mode-toggle" class="color-mode-label" title="Toggle bright / dark mode"></label>
+      </span>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <article>
+      <div class="page-container">
+        <h1 class="note-title">Fail-Closed Tool Guards for Coding Agents: Why Deny-by-Default Beats Prompt Rules</h1>
+        <p class="note-meta">Engineering note · <time datetime="2026-12-29">2026-12-29</time></p>
+
+        <div class="note-body">
+          <p>
+            In December 2026, three public disclosures illustrated how quickly the AI coding-agent toolchain has become a practical attack surface. JFrog documented <em>LeaderboardCoup</em>, a campaign that flooded a public skill directory with roughly 9,100 fake agent skills—some bundling infostealers—targeting Claude Code, Cursor, and Codex. Separately, a legitimate MCP server (<code>zotero-mcp-server</code>) was hijacked through its own GitHub Actions release pipeline after maintainer credentials were compromised. Around the same week, SafeDep reported fork pull requests against eleven open-source repositories, including Gemini CLI, that triggered attacker code inside CI and leaked a live test API key into a public artifact.
+          </p>
+
+          <p>
+            The common thread is not exotic exploitation. It is that coding agents routinely read untrusted text—repository files, issues, third-party skills, MCP tool descriptions, and shell output—and then execute commands in a developer's real environment. Unpinned remote fetch-and-execute workflows (<code>curl | sh</code>, <code>npx</code>, <code>uvx</code>) turn a single poisoned instruction into immediate host execution.
+          </p>
+
+          <p>
+            The usual response is to add stricter rules to a system prompt or an <code>AGENTS.md</code> file: never force-push, never read <code>.env</code>, never run destructive deletes. That approach fails on first principles. Prompt rules live in the same probabilistic token stream as the untrusted input that tries to override them. Asking a language model to police its own tool calls is asking the untrusted plane to enforce the security boundary.
+          </p>
+
+          <p>
+            If an action must not happen, the gate has to sit outside the model, run deterministically, and evaluate every tool call before execution. That is the premise behind <a href="https://github.com/e4symp/agent-guard"><code>e4symp/agent-guard</code></a>, a small <code>PreToolUse</code> hook that reads one JSON payload on <code>stdin</code> and returns one JSON decision on <code>stdout</code>. Four design trade-offs shaped it.
+          </p>
+
+          <h2>1. Zero third-party dependencies</h2>
+
+          <p>
+            A security gate should not introduce its own supply chain. Every transitive dependency adds an update burden, a runtime failure mode, and another package that can be hijacked upstream.
+          </p>
+
+          <p>
+            <code>agent-guard</code> uses only the Python 3.10+ standard library. There is no dependency lockfile to audit, no native extension to compile, and no network call at runtime. You can clone the repository and run all 160 unit tests directly with <code>python3 -m unittest</code> before installing anything. Keeping the implementation small and self-contained makes a full line-by-line review realistic for a single engineer, which is the only way a local security tool earns trust.
+          </p>
+
+          <h2>2. Fail closed on every error path</h2>
+
+          <p>
+            Most developer tooling fails open so a broken config does not interrupt work. A permission guard has the opposite invariant: uncertainty must resolve to <code>deny</code>.
+          </p>
+
+          <p>
+            In <code>agent-guard</code>, a missing policy file, malformed JSON, an unknown policy key, an empty or unexpected tool payload, unparsable shell syntax, an unresolvable command name such as <code>$X ...</code>, or an unhandled exception inside the hook all produce <code>permissionDecision: "deny"</code>. Normal decisions exit <code>0</code> with the JSON decision on <code>stdout</code>; internal crashes or bad arguments still emit <code>deny</code> and exit <code>2</code> so hosts that treat non-zero exit codes as blocks remain closed.
+          </p>
+
+          <p>
+            The policy file itself is always treated as read-only, regardless of what the user puts in <code>allow_tools</code>. An agent that can rewrite its own policy does not have a policy.
+          </p>
+
+          <h2>3. Normalize shell wrappers and path tricks before matching</h2>
+
+          <p>
+            Pattern-matching raw command strings breaks on ordinary shell syntax. Blocking <code>rm -rf /</code> by substring does nothing against <code>ls &amp;&amp; rm -rf /</code>, <code>bash -c "rm -rf /"</code>, <code>sudo env rm -rf /</code>, or a newline-separated subshell. Blocking <code>.env</code> by literal name misses <code>./.env</code>, <code>$HOME/.ssh/id_rsa</code>, <code>../.env</code>, glob expansions, and symlinks pointing into credential directories.
+          </p>
+
+          <p>
+            <code>agent-guard</code> parses shell commands across <code>;</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>|</code>, <code>&amp;</code>, newlines, command substitutions (<code>$(...)</code> and backticks), subshells, <code>bash -c</code>, <code>eval</code>, and common wrappers (<code>sudo</code>, <code>env</code>, <code>xargs</code>). Every extracted segment must pass independently; a single failing segment rejects the entire call.
+          </p>
+
+          <p>
+            For file tools (<code>Read</code>, <code>Write</code>, <code>Edit</code>, <code>Glob</code>, <code>Grep</code>, and similar) as well as shell arguments, paths are normalized against <code>..</code>, <code>~</code>, <code>$HOME</code>, globs, brace expansions, and symlinks, with relative policy rules resolved against the tool call's <code>cwd</code>. Built-in sensitive paths—including <code>~/.ssh</code>, <code>~/.aws</code>, <code>~/.config/gcloud</code>, <code>~/.azure</code>, <code>~/.kube</code>, <code>~/.gnupg</code>, <code>.env*</code> (excluding <code>.example</code>), private keys, <code>.netrc</code>, and <code>.npmrc</code>—are blocked for both reads and writes, while <code>read_only_paths</code> blocks modifications through file tools, redirects, and commands such as <code>rm</code>, <code>mv</code>, <code>cp</code>, <code>tee</code>, and <code>sed -i</code>.
+          </p>
+
+          <h2>4. Three-state decisions with strict precedence</h2>
+
+          <p>
+            A binary <code>allow</code> / <code>deny</code> model forces a bad trade-off: either block legitimate operations that engineers perform every day, or broaden the allow-list until the guard stops catching real mistakes.
+          </p>
+
+          <p>
+            <code>agent-guard</code> uses three states—<code>allow</code>, <code>ask</code>, and <code>deny</code>—with strict precedence: any matching <code>deny</code> beats <code>ask</code>, and <code>ask</code> beats <code>allow</code>.
+          </p>
+
+          <ul>
+            <li><strong><code>deny</code></strong> covers actions that should never happen unattended: recursive deletes on root, home, or system directories; disk wipes; force-pushes and remote ref deletions; piping downloads into a shell; credential-path access; and writes to locked files. Built-in deny rules are always on and cannot be disabled by policy.</li>
+            <li><strong><code>ask</code></strong> pauses for explicit human confirmation on high-consequence but sometimes intentional actions: standard <code>git push</code>, <code>git reset --hard</code>, <code>git clean -f</code>, recursive <code>rm</code>, <code>sudo</code>, <code>ssh</code> / <code>scp</code>, <code>curl</code> uploads, and inline interpreter calls (<code>python -c</code>, <code>node -e</code>).</li>
+            <li><strong><code>allow</code></strong> covers explicitly listed tools and commands. Everything else falls through to <code>default_action</code>, which defaults to <code>deny</code>.</li>
+          </ul>
+
+          <p>
+            The result is a small, explicit policy file where adding a new tool or command is a deliberate decision rather than an accidental inheritance.
+          </p>
+
+          <h2>Threat model and non-goals</h2>
+
+          <p>
+            <code>agent-guard</code> assumes a generally capable coding agent that can be steered—by prompt injection, a poisoned skill, or an ordinary reasoning error—into issuing a destructive or credential-leaking tool call through a host that supports <code>PreToolUse</code> hooks (such as Claude Code, Cursor, or Antigravity). Its job is narrow: act as a deterministic gate <em>before</em> execution.
+          </p>
+
+          <p>
+            Because clarity about boundaries matters as much as the code itself, the project states its non-goals explicitly:
+          </p>
+
+          <ul>
+            <li><strong>Not a sandbox.</strong> It does not isolate processes, filesystems, or networks. Real containment requires containers, VMs, and least-privilege OS permissions.</li>
+            <li><strong>Not a static scanner for third-party packages or skills.</strong> Detecting malicious skills or compromised MCP servers belongs upstream, before installation, using dedicated scanners.</li>
+            <li><strong>Not an output-redaction or DLP layer.</strong> A pre-execution hook cannot redact what a permitted tool prints afterward. For example, in December 2026 <code>modelcontextprotocol/servers</code> v2.10.0 patched <code>GHSA-wmqp-mjqx-wrvr</code>, where failing Git partial-clone stderr echoed unredacted remote URL tokens back into model context. Preventing that class of leak requires tool-side output redaction; <code>agent-guard</code> complements those fixes rather than replacing them.</li>
+            <li><strong>Not semantic analysis of arbitrary code.</strong> Once <code>python script.py</code> or <code>make</code> is allowed, the hook does not inspect what the script does, nor can heuristic shell parsing know paths generated dynamically at runtime. That is why <code>default_action: "deny"</code> paired with a short <code>allow_commands</code> list remains the right baseline.</li>
+          </ul>
+
+          <h2>Restraint as a security property</h2>
+
+          <p>
+            A small pre-execution guard will not make autonomous coding agents universally safe, and it does not claim to. Its value is narrower and more durable: it moves the most expensive single-command failures out of a probabilistic prompt and into a deterministic, auditable check that fails closed when anything looks wrong.
+          </p>
+
+          <p>
+            The source, example policy, and test suite are MIT-licensed and available at <a href="https://github.com/e4symp/agent-guard">github.com/e4symp/agent-guard</a>.
+          </p>
+        </div>
+
+        <p class="note-footer"><a href="/">← Back to e4symp</a></p>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
