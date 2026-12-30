@@ -18,11 +18,13 @@ NOTE2 = "/notes/fail-closed-tool-guards-for-coding-agents/"
 TITLE2 = "Fail-Closed Tool Guards for Coding Agents: Why Deny-by-Default Beats Prompt Rules"
 NOTE3 = "/notes/hardening-a-fail-closed-tool-guard/"
 TITLE3 = "Hardening a Fail-Closed Tool Guard: Five Lessons from 17 Parser Boundaries"
+NOTE4 = "/notes/compiling-policy-once-single-source-of-truth-routing/"
+TITLE4 = "Compiling Policy Once: Single-Source-of-Truth Routing Across Heterogeneous Clients"
 GUARD = "https://github.com/e4symp/agent-guard"
 THREAT_MODEL = "https://github.com/e4symp/agent-guard/blob/main/THREAT_MODEL.md"
 SITEMAP = "/sitemap.xml"
 SECURITY = "/.well-known/security.txt"
-STYLESHEET = "/styles.css?v=5"
+STYLESHEET = "/styles.css?v=6"
 
 
 def check(ok, message):
@@ -91,7 +93,7 @@ class Page(HTMLParser):
         self.tags["doctype"] += 1
 
     def handle_starttag(self, tag, attrs):
-        self.require(tag in "html head meta title link body header a div span input label main article section h1 h2 h3 h4 h5 h6 p ul li strong em code pre time table thead tbody tr th td".split(), "unexpected element")
+        self.require(tag in "html head meta title link body header a div span input label main article section h1 h2 h3 h4 h5 h6 p ul ol li strong em code pre time table thead tbody tr th td".split(), "unexpected element")
         a = dict(attrs)
         self.require(len(a) == len(attrs) and not any(k.startswith("on") or k in
                      ("style", "ping", "src", "srcset", "http-equiv", "background") for k in a), "unsafe attribute")
@@ -201,11 +203,13 @@ def verify_pages(files):
     note1 = pages[NOTE1 + "index.html"]
     note2 = pages[NOTE2 + "index.html"]
     note3 = pages[NOTE3 + "index.html"]
+    note4 = pages[NOTE4 + "index.html"]
 
-    check(home.note_links == [NOTE3, NOTE2, NOTE1], "essay index order")
+    check(home.note_links == [NOTE4, NOTE3, NOTE2, NOTE1], "essay index order")
     check(home.links.get(NOTE1) == [TITLE1] and note1.h1 == TITLE1, "essay 1 index")
     check(home.links.get(NOTE2) == [TITLE2] and note2.h1 == TITLE2, "essay 2 index")
     check(home.links.get(NOTE3) == [TITLE3] and note3.h1 == TITLE3, "essay 3 index")
+    check(home.links.get(NOTE4) == [TITLE4] and note4.h1 == TITLE4, "essay 4 index")
     check(all(s in "".join(home.words) for s in ("Zero-dependency", "supply-chain", "194 unit tests")), "Build")
 
     check(GUARD in home.urls and note2.urls.count(GUARD) == 2 and "/" in note2.urls, "essay 2 links")
@@ -239,6 +243,27 @@ def verify_pages(files):
           and all(fact in body3 for fact in expected_facts)
           and not re.search(r"draft|router note|todo|tbd", read(note3.path), re.I), "essay 3 content")
     print("PASS Essay #3: index, Build (194 unit tests), 6 sections, 11 list items, benchmark table, cross-links")
+
+    check(NOTE1 in note4.urls and NOTE2 in note4.urls and "/" in note4.urls, "essay 4 links")
+    body4 = "".join(note4.words)
+    expected_facts4 = (
+        "72 + 10 + 8 + 36 + 58 = 184",
+        "200 ordered rules total",
+        "205 total",
+        "29-host primary subset",
+        "7-host secondary subset",
+        "193-rule",
+        "3-host, 6-node, 4-selector",
+        "5 required desktop TUN compatibility patches",
+        "11 negative interception cases",
+        "one outbound node plus reject",
+    )
+    check(note4.tags["h2"] == 7 and note4.tags["h3"] == 2
+          and note4.tags["ol"] == 2 and note4.tags["ul"] == 4 and note4.tags["li"] == 21
+          and note4.tags["table"] == 1 and note4.tags["th"] == 4 and note4.tags["tr"] == 6
+          and all(fact in body4 for fact in expected_facts4)
+          and not re.search(r"draft|router note|todo|tbd", read(note4.path), re.I), "essay 4 content")
+    print("PASS Essay #4: index, 7 sections, 2 subsections, 2 ordered/4 unordered lists, intents table, cross-links")
     return pages
 
 

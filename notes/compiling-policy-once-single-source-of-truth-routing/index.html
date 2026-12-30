@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compiling Policy Once: Single-Source-of-Truth Routing Across Heterogeneous Clients — e4symp</title>
+  <meta name="description" content="A deterministic single-source-of-truth policy compiler for heterogeneous routing clients: five intents, 200 ordered rules, ordered digest locks, and split synthetic/native verification.">
+  <link rel="canonical" href="https://e4symp.com/notes/compiling-policy-once-single-source-of-truth-routing/">
+  <meta property="og:title" content="Compiling Policy Once: Single-Source-of-Truth Routing Across Heterogeneous Clients">
+  <meta property="og:description" content="A deterministic single-source-of-truth policy compiler for heterogeneous routing clients: five intents, 200 ordered rules, ordered digest locks, and split synthetic/native verification.">
+  <meta property="og:url" content="https://e4symp.com/notes/compiling-policy-once-single-source-of-truth-routing/">
+  <meta property="og:type" content="article">
+  <link rel="stylesheet" href="/styles.css?v=6">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="site-header-bar">
+      <a class="site-title" href="/">e4symp</a>
+      <span class="color-mode-switch">
+        <input type="checkbox" id="color-mode-toggle" class="color-mode-checkbox" aria-label="Invert system color scheme">
+        <label for="color-mode-toggle" class="color-mode-label" title="Toggle bright / dark mode"></label>
+      </span>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <article>
+      <div class="page-container">
+        <h1 class="note-title">Compiling Policy Once: Single-Source-of-Truth Routing Across Heterogeneous Clients</h1>
+        <p class="note-meta">Engineering note · <time datetime="2026-12-30">2026-12-30</time></p>
+
+        <div class="note-body">
+          <p>
+            Managing routing rules across more than one client usually starts simple and decays quietly. You add a domain to a desktop client, mirror it to a phone profile with a slightly different syntax, patch a fallback order on a standby tool, and tell yourself you will reconcile them later. Six months in, the policy exists only as the diff of three incompatible files—and nobody can prove whether a sensitive host still resolves through the region you think it does.
+          </p>
+
+          <p>
+            This note describes a deterministic alternative drawn from a live, abstracted deployment: compiling one declarative JSON rule table into heterogeneous client outputs using only the Python 3.10+ standard library. Like our earlier notes on <a href="/notes/open-sourcing-a-canonical-identity-site/">minimal static publishing</a> and <a href="/notes/fail-closed-tool-guards-for-coding-agents/">deterministic pre-execution gates</a>, the core principle is keeping the trust anchor small enough that one engineer can audit every invariant offline.
+          </p>
+
+          <p>
+            To avoid publishing operational topology, all policy names, provider labels, hostnames, and endpoints below are abstracted to generic role labels. The architecture, rule counts, and verification boundaries are exact.
+          </p>
+
+          <h2>1. Separate intent, topology, and client syntax</h2>
+
+          <p>
+            Configuration drift happens when three unrelated questions share the same file:
+          </p>
+
+          <ol>
+            <li><strong>Intent</strong>: which class of traffic belongs to which policy outcome?</li>
+            <li><strong>Topology</strong>: which hosts, protocols, and fallback orders implement each policy outcome?</li>
+            <li><strong>Syntax</strong>: how does a desktop TUN client, a memory-constrained mobile client, or a legacy standby format serialize those rules?</li>
+          </ol>
+
+          <p>
+            In our compiler, those three concerns live in separate layers. A single declarative rule table holds every domain rule and serves as the sole source of truth. A topology module defines the selectors, node classes, and allowed ordering for each outbound group. A separate endpoint digest manifest pins verified address digests so the compiler can refuse accidental address swaps. One build script compiles those inputs deterministically into the active desktop TUN config, the active mobile config (inlining regional geo-IP data to stay within tight mobile memory budgets), and two cold-standby legacy formats.
+          </p>
+
+          <p>
+            The policy layer itself is reduced to five mutually exclusive intents:
+          </p>
+
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Abstracted routing policy intents">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Abstracted intent</th>
+                  <th scope="col" class="num">Domains</th>
+                  <th scope="col">Primary role</th>
+                  <th scope="col">Hard constraint</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>DIRECT</code></td>
+                  <td class="num">72 (opt. +5)</td>
+                  <td>Local/domestic traffic, OS ecosystem, banking/payments, regional geo-IP</td>
+                  <td>Optional direct toggle disabled in routine releases</td>
+                </tr>
+                <tr>
+                  <td><code>CONTROL</code></td>
+                  <td class="num">10</td>
+                  <td>Cloud control planes (prevents routing self-loops) and management consoles</td>
+                  <td>Bound strictly to the designated control-plane region</td>
+                </tr>
+                <tr>
+                  <td><code>BULK</code></td>
+                  <td class="num">8</td>
+                  <td>Container registries, model hubs, release artifacts, and package mirrors</td>
+                  <td>Shares the control-plane region pool; isolated from pinned egress</td>
+                </tr>
+                <tr>
+                  <td><code>PINNED</code></td>
+                  <td class="num">36</td>
+                  <td>Two isolated sensitive subsets (29 primary + 7 secondary hosts)</td>
+                  <td>Single-region egress only; no fallback into other regions</td>
+                </tr>
+                <tr>
+                  <td><code>DEFAULT</code></td>
+                  <td class="num">58</td>
+                  <td>AI APIs, general international traffic, and the <code>final</code> catch-all</td>
+                  <td>Cannot include control-plane nodes or retired endpoints</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>
+            The domain rules sum to <code>72 + 10 + 8 + 36 + 58 = 184</code> entries. On both active runtimes (desktop TUN and mobile), the compiler pairs those 184 domains with 5 prefix rules, 10 fixed CIDR rules, and 1 regional geo-IP rule—<strong>200 ordered rules total</strong>, plus an explicit <code>final</code> directive routing unmatched traffic to <code>DEFAULT</code>. Enabling the optional direct-routing switch adds 5 domains (<code>205</code> total), though routine releases keep it off.
+          </p>
+
+          <p>
+            Across the active fleet, those five intents map onto three hosts exposed as six outbound nodes behind four manually controlled selectors (<code>CONTROL</code>, <code>BULK</code>, <code>PINNED</code>, and <code>DEFAULT</code>). None of the target clients needs to know why a rule belongs where it does; each simply receives a syntactically valid rendering of the same compiled graph.
+          </p>
+
+          <h2>2. Lock high-consequence subsets by ordered digest</h2>
+
+          <p>
+            A rule count tells you nothing about silent reordering or drift inside a critical group. If 29 sensitive domains stay at 29 entries because one host was accidentally replaced or moved beneath a broader wildcard rule, a length check stays green while the routing invariant breaks.
+          </p>
+
+          <p>
+            For the <code>PINNED</code> intent, we enforce <strong>independent ordered digest locks</strong> on both sensitive subsets:
+          </p>
+
+          <ul>
+            <li>The <strong>29-host primary subset</strong> carries its own standalone digest lock verifying exact membership and pinned egress.</li>
+            <li>The <strong>7-host secondary subset</strong> is defined inside the same <code>PINNED</code> layer, emitted in a fixed positional slot (after <code>CONTROL</code> and before <code>BULK</code> on the active desktop layout), and verified by an ordered digest so silent reordering, duplication, or missing entries fail compilation immediately.</li>
+          </ul>
+
+          <p>
+            Digest locking is paired with <strong>disjoint egress constraints</strong> enforced in the topology compiler rather than by manual review:
+          </p>
+
+          <ul>
+            <li>Secondary regions are forbidden inside <code>PINNED</code>, and subdomain interception cannot siphon pinned hosts into a broader catch-all.</li>
+            <li><code>CONTROL</code> nodes (as well as any retired legacy region nodes) are forbidden inside <code>DEFAULT</code>, ensuring a fallback path cannot silently loop back through a management plane or dead endpoint.</li>
+            <li>Any legacy config referencing a retired endpoint address is hard-blocked from export or application.</li>
+          </ul>
+
+          <p>
+            When an invariant fails, compilation stops with a non-zero exit instead of emitting a partially repaired file. A routing compiler should behave like a type checker for network policy: silent coercion turns a detectable typo into an invisible outage or exposure.
+          </p>
+
+          <h2>3. Pin endpoint digests, and state what a digest cannot protect</h2>
+
+          <p>
+            Separating topology from concrete addresses introduces a familiar risk: what stops someone from compiling a valid rule graph against the wrong server address during a migration or host rebuild?
+          </p>
+
+          <p>
+            The compiler checks each resolved host against a pinned digest manifest holding hashes of the three verified addresses. If a build input supplies an unexpected address—for example, a stale address from a retired host—compilation aborts before writing any output artifact.
+          </p>
+
+          <p>
+            Equally important is stating the limit plainly: <strong>an address digest prevents accidental substitution, not unauthorized disclosure.</strong> If an attacker gains read access to the digest manifest or the underlying inventory, a hash does not substitute for access control. The digest file still requires strict scoping, separate from the rule table and the public codebase.
+          </p>
+
+          <h2>4. Split verification into synthetic tests and authorized native checks</h2>
+
+          <p>
+            One subtle failure mode in policy tooling is mixing real operational inputs into everyday unit tests. Doing so makes CI brittle, widens credential exposure, and encourages engineers to skip running checks altogether.
+          </p>
+
+          <p>
+            We split verification into two cleanly separated tiers:
+          </p>
+
+          <h3>Tier A: Repeatable offline synthetic checks</h3>
+
+          <p>
+            These run anywhere with zero secrets, zero network access, and zero reads of live endpoint files:
+          </p>
+
+          <ol>
+            <li><strong>Semantic and negative suite</strong> — uses synthetic CIDRs and synthetic nodes to verify all five policy intents, the 29-host <code>PINNED</code> lock (zero secondary-region contamination), every optional build flag, external legacy inventory injection, deterministic idempotency (re-running the compiler produces byte-identical output), and negative rejections.</li>
+            <li><strong>Engine syntax check</strong> — compiles synthetic desktop and mobile artifacts and invokes the target runtime's syntax checker offline to catch schema regressions before touching live configs.</li>
+            <li><strong>Topology guard suite</strong> — validates egress exclusions, retired-address blocking, retired-node re-entry refusal, and fail-stop behavior against malformed inputs. Explicitly tested regressions include rejecting an older <strong>193-rule</strong> schema, duplicate or out-of-order entries in the 7-host subset, and wrong destination assignments.</li>
+          </ol>
+
+          <h3>Tier B: Authorized native verification</h3>
+
+          <p>
+            Running the real input verification requires explicit authorization to read local native inputs and is intentionally excluded from the synthetic test suite. It verifies:
+          </p>
+
+          <ul>
+            <li>the real 3-host, 6-node, 4-selector topology,</li>
+            <li>5 required desktop TUN compatibility patches,</li>
+            <li>the mobile client's low-memory inline regional geo-IP representation,</li>
+            <li>both ordered digest locks (the 29-host and 7-host subsets) independently,</li>
+            <li>11 negative interception cases, and</li>
+            <li>a local loopback handshake proving the generated client config initializes cleanly without sending external traffic.</li>
+          </ul>
+
+          <p>
+            Keeping synthetic tests fast and secret-free ensures they run on every edit; keeping native verification gated behind explicit authorization ensures everyday iteration never touches live addresses unnecessarily.
+          </p>
+
+          <h2>5. Isolate one-off profiles and keep a checksum manifest</h2>
+
+          <p>
+            Production routing configs accumulate flags over time, and the riskiest moment is a temporary exception—"just enable this one toggle for a migration." Instead of weaving ad hoc flags into the general release graph, one-off bulk transfers and offline drills should compile to an <strong>isolated single-purpose profile</strong>.
+          </p>
+
+          <p>
+            In our toolchain, an offline-drill flag emits a standalone configuration containing exactly <strong>one outbound node plus <code>reject</code> for everything else</strong>. Unknown destinations fail closed instead of falling back to <code>DEFAULT</code> or <code>DIRECT</code>. Just as importantly, the CLI rejects unsafe flag combinations at parse time: the isolated profile cannot be mixed with legacy standby formats, the optional direct toggle, unrelated experimental flags, or <code>--apply</code>.
+          </p>
+
+          <p>
+            Finally, every edit to the rule table, compiler, topology module, or documentation concludes with regenerating a <code>SHA256SUMS.txt</code> manifest and running <code>shasum -a 256 -c SHA256SUMS.txt</code> until every entry reports <code>OK</code>. A checksum manifest does not prove a rule is wise; it proves the artifact you audited is the exact artifact you are about to build from.
+          </p>
+
+          <h2>What stays outside the guarantee</h2>
+
+          <p>
+            Deterministic compilation eliminates drift between <em>sources</em> and <em>generated artifacts</em>. It does not eliminate the gap between <em>generated artifacts</em> and <em>live reality</em>. Four boundaries remain outside what the compiler can prove:
+          </p>
+
+          <ul>
+            <li><strong>Templates are not runtime truth.</strong> Generated configs embed candidate orders and enable selection caches for the four user-controlled selectors. A file showing node A ahead of node B does not tell you which node is active right now; live selection state must be read from the running controller.</li>
+            <li><strong>Mobile acceptance is independent.</strong> Compiling a syntactically valid low-memory mobile profile does not prove how a mobile OS schedules background VPN extensions, handles memory pressure, or transitions across cellular and Wi-Fi networks. Mobile packages require their own on-device acceptance pass.</li>
+            <li><strong>Digests do not replace access control.</strong> Ordered rule digests and address digests stop typos, stale migrations, and accidental substitutions. They do not protect secret inventories from overly broad permissions or prevent a compromised host from misbehaving.</li>
+            <li><strong>Offline tests do not prove policy wisdom or reachability.</strong> A compiler can prove that all 200 rules are well-formed, disjoint, and idempotent. It cannot know whether a newly adopted domain belongs in <code>PINNED</code> rather than <code>DEFAULT</code>, or whether an upstream endpoint is currently reachable and unblocked.</li>
+          </ul>
+
+          <h2>Takeaway</h2>
+
+          <p>
+            Most multi-client routing bugs are not exotic protocol failures. They are ordinary divergence bugs caused by maintaining the same policy in three languages by hand. Separating intent from topology from syntax, pinning critical subsets with ordered digests, blocking retired paths in code, and keeping synthetic tests strictly free of live secrets turns policy maintenance back into a calm, deterministic build step—small enough to inspect in minutes and strict enough to stop before a bad config leaves the machine.
+          </p>
+        </div>
+
+        <p class="note-footer"><a href="/">← Back to e4symp</a></p>
+      </div>
+    </article>
+  </main>
+</body>
+</html>

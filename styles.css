@@ -279,13 +279,22 @@ pre:focus-visible,
   margin: var(--margin-lg) 0 0.7em;
 }
 
+.note-body h3 {
+  font-size: 1.05em;
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-heading);
+  margin: 1.8em 0 0.5em;
+}
+
 .note-body p,
-.note-body ul {
+.note-body ul,
+.note-body ol {
   margin: 0 0 1em;
   text-wrap: pretty;
 }
 
-.note-body ul {
+.note-body ul,
+.note-body ol {
   padding-left: 1.2em;
 }
 
