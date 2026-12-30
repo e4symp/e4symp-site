@@ -20,6 +20,8 @@ NOTE3 = "/notes/hardening-a-fail-closed-tool-guard/"
 TITLE3 = "Hardening a Fail-Closed Tool Guard: Five Lessons from 17 Parser Boundaries"
 NOTE4 = "/notes/compiling-policy-once-single-source-of-truth-routing/"
 TITLE4 = "Compiling Policy Once: Single-Source-of-Truth Routing Across Heterogeneous Clients"
+NOTE5 = "/notes/fail-closed-dual-engine-rsi-gates/"
+TITLE5 = "Fail-Closed Orchestration for Self-Improving Agent Loops: Crash Points, Cooldowns, and AST Locks"
 GUARD = "https://github.com/e4symp/agent-guard"
 THREAT_MODEL = "https://github.com/e4symp/agent-guard/blob/main/THREAT_MODEL.md"
 SITEMAP = "/sitemap.xml"
@@ -204,12 +206,14 @@ def verify_pages(files):
     note2 = pages[NOTE2 + "index.html"]
     note3 = pages[NOTE3 + "index.html"]
     note4 = pages[NOTE4 + "index.html"]
+    note5 = pages[NOTE5 + "index.html"]
 
-    check(home.note_links == [NOTE4, NOTE3, NOTE2, NOTE1], "essay index order")
+    check(home.note_links == [NOTE5, NOTE4, NOTE3, NOTE2, NOTE1], "essay index order")
     check(home.links.get(NOTE1) == [TITLE1] and note1.h1 == TITLE1, "essay 1 index")
     check(home.links.get(NOTE2) == [TITLE2] and note2.h1 == TITLE2, "essay 2 index")
     check(home.links.get(NOTE3) == [TITLE3] and note3.h1 == TITLE3, "essay 3 index")
     check(home.links.get(NOTE4) == [TITLE4] and note4.h1 == TITLE4, "essay 4 index")
+    check(home.links.get(NOTE5) == [TITLE5] and note5.h1 == TITLE5, "essay 5 index")
     check(all(s in "".join(home.words) for s in ("Zero-dependency", "supply-chain", "194 unit tests")), "Build")
 
     check(GUARD in home.urls and note2.urls.count(GUARD) == 2 and "/" in note2.urls, "essay 2 links")
@@ -264,6 +268,33 @@ def verify_pages(files):
           and all(fact in body4 for fact in expected_facts4)
           and not re.search(r"draft|router note|todo|tbd", read(note4.path), re.I), "essay 4 content")
     print("PASS Essay #4: index, 7 sections, 2 subsections, 2 ordered/4 unordered lists, intents table, cross-links")
+
+    check(all(n in note5.urls for n in (NOTE1, NOTE2, NOTE3, NOTE4, "/")), "essay 5 links")
+    body5 = "".join(note5.words)
+    expected_facts5 = (
+        "25 integrity anchors",
+        "4 gate functions",
+        "74 subprocess forced-exit interrupt points",
+        "69 converged cleanly",
+        "5 ambiguous-delivery points",
+        "1,024 combinations",
+        "512 routed to primary",
+        "360 overflowed",
+        "152 deferred",
+        "126/126",
+        "+0.5333",
+        "8/8 KILLED",
+        "1000/1000 OOD",
+        "consecutive_no_gain=1/2",
+        "clean plateau standby",
+        "unattended status gated",
+    )
+    check(note5.tags["h2"] == 7 and note5.tags["ol"] == 2 and note5.tags["ul"] == 7
+          and note5.tags["li"] == 27 and note5.tags["table"] == 2
+          and note5.tags["th"] == 8 and note5.tags["tr"] == 11
+          and all(fact in body5 for fact in expected_facts5)
+          and not re.search(r"draft|router note|todo|tbd", read(note5.path), re.I), "essay 5 content")
+    print("PASS Essay #5: index, 7 sections, 2 ordered/7 unordered lists, 2 tables, cross-links")
     return pages
 
 

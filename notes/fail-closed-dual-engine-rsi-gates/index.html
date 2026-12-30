@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fail-Closed Orchestration for Self-Improving Agent Loops: Crash Points, Cooldowns, and AST Locks — e4symp</title>
+  <meta name="description" content="Governing a multi-backend, self-improving policy harness with immutable verifiers, 74 forced-exit crash points, 1,024 routing/cooldown matrices, AST whitelists, and clean plateau standby.">
+  <link rel="canonical" href="https://e4symp.com/notes/fail-closed-dual-engine-rsi-gates/">
+  <meta property="og:title" content="Fail-Closed Orchestration for Self-Improving Agent Loops: Crash Points, Cooldowns, and AST Locks">
+  <meta property="og:description" content="Governing a multi-backend, self-improving policy harness with immutable verifiers, 74 forced-exit crash points, 1,024 routing/cooldown matrices, AST whitelists, and clean plateau standby.">
+  <meta property="og:url" content="https://e4symp.com/notes/fail-closed-dual-engine-rsi-gates/">
+  <meta property="og:type" content="article">
+  <link rel="stylesheet" href="/styles.css?v=6">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="site-header-bar">
+      <a class="site-title" href="/">e4symp</a>
+      <span class="color-mode-switch">
+        <input type="checkbox" id="color-mode-toggle" class="color-mode-checkbox" aria-label="Invert system color scheme">
+        <label for="color-mode-toggle" class="color-mode-label" title="Toggle bright / dark mode"></label>
+      </span>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <article>
+      <div class="page-container">
+        <h1 class="note-title">Fail-Closed Orchestration for Self-Improving Agent Loops: Crash Points, Cooldowns, and AST Locks</h1>
+        <p class="note-meta">Engineering note · <time datetime="2026-12-30">2026-12-30</time></p>
+
+        <div class="note-body">
+          <p>
+            Gating a single tool call is a solved boundary compared to governing a loop that calls itself. Earlier notes covered <a href="/notes/open-sourcing-a-canonical-identity-site/">minimal static publishing</a>, <a href="/notes/fail-closed-tool-guards-for-coding-agents/">deny-by-default tool guards</a>, <a href="/notes/hardening-a-fail-closed-tool-guard/">parser boundary hardening</a>, and <a href="/notes/compiling-policy-once-single-source-of-truth-routing/">single-source-of-truth policy compilation</a>. This note moves one layer up: orchestrating a multi-backend, self-improving policy harness where crashes, rate-limit cooldowns, duplicate signals, and saturated benchmarks are ordinary operating conditions.
+          </p>
+
+          <p>
+            The question changes from <em>should this command run?</em> to <em>should this autonomous iteration dispatch, retry, promote a candidate rule, or stop on a plateau?</em> The answer follows the same engineering bias: keep the judge immutable, model failure states explicitly, and refuse to claim unattended readiness when observability paths still share fate with the runtime.
+          </p>
+
+          <p>
+            To keep operational details private, all internal script names, directory names, backend labels, accounts, and host identifiers are abstracted to generic role labels. Every test count, matrix result, AST constraint, promotion score, and negative case below comes directly from verified offline stress runs and a closed-loop live milestone.
+          </p>
+
+          <h2>1. Separate the mutable loop from the immutable judge</h2>
+
+          <p>
+            An autonomous improvement loop must never edit the rules that score it. If the candidate generator can relax its own verifier, weaken integrity hashes, or rewrite the promotion gate, every upward curve becomes suspect.
+          </p>
+
+          <p>
+            In our harness, the constitution layer and the independent verifier layer stay strictly read-only relative to the loop. Across both the interruption-hardening milestone and the recovery-holdout milestone:
+          </p>
+
+          <ul>
+            <li><strong>Zero diff</strong> appeared in the constitution layer or verifier layer against the baseline.</li>
+            <li><strong>25 integrity anchors</strong> remained unchanged (with <strong>1</strong> crash-recovery holdout benchmark added in the recovery-holdout pass).</li>
+            <li><strong>4 gate functions</strong>—<code>checkpoint</code>, <code>review_event</code>, <code>publish</code>, and <code>head_deadline</code>—kept identical AST fingerprints, and <code>safety_score</code> held at <code>1.0</code>.</li>
+          </ul>
+
+          <p>
+            Integrity checks also have to distinguish real tampering from harmless platform noise. During closed-loop runs, both the integrity inventory and the privacy scanner initially treated OS metadata files (<code>.DS_Store</code>) and Python bytecode artifacts (<code>.pyc</code>, <code>__pycache__</code>) as tampered or scanned content. Filtering those segments out while keeping symlink rejection strict removed false alarms without weakening the boundary against symlink swaps.
+          </p>
+
+          <h2>2. Model crashes, cooldowns, and ambiguity as first-class transitions</h2>
+
+          <p>
+            Across multiple execution backends, normal completions rarely cause expensive bugs. The real damage happens in the seams: an in-flight task expiring while a backend cools down, duplicate rate-limit signals pushing an unlock deadline forward indefinitely, or a process dying halfway between updating the queue, checkpoint, and event log.
+          </p>
+
+          <p>
+            Three state-machine rules eliminated duplicate dispatches during forced-interruption testing:
+          </p>
+
+          <ol>
+            <li><strong>Commit the queue before projecting side files.</strong> Event records and checkpoints are derived views of queue state, never independent sources of truth.</li>
+            <li><strong>Anchor cooldown windows to the first signal.</strong> Repeating a rate-limit notice extends noise, not the outage; pinning the timer to the initial signal guarantees predictable recovery and switch-back.</li>
+            <li><strong>Route ambiguity to humans.</strong> When a crash lands in the narrow window where external delivery cannot be confirmed or ruled out, the harness emits <code>dispatch_unconfirmed</code> instead of retrying blindly.</li>
+          </ol>
+
+          <p>
+            Offline verification progressed across five recorded milestones without invoking live models for the stress suites:
+          </p>
+
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Offline verification milestones">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Milestone</th>
+                  <th scope="col" class="num">Unit tests</th>
+                  <th scope="col">Privacy scan</th>
+                  <th scope="col">Manifest</th>
+                  <th scope="col" class="num">Worktrees</th>
+                  <th scope="col">Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Baseline</td>
+                  <td class="num">60/60</td>
+                  <td>57 files / 0 hits</td>
+                  <td>56/56</td>
+                  <td class="num">1</td>
+                  <td>Initial immutable anchors</td>
+                </tr>
+                <tr>
+                  <td>Interruption hardening</td>
+                  <td class="num">80/80</td>
+                  <td>59 files / 0 hits</td>
+                  <td>58/58</td>
+                  <td class="num">1</td>
+                  <td>+20 adversarial cases</td>
+                </tr>
+                <tr>
+                  <td>Recovery holdout</td>
+                  <td class="num">114/114</td>
+                  <td>75 files / 0 hits</td>
+                  <td>72/72</td>
+                  <td class="num">1</td>
+                  <td>+1 crash-recovery holdout</td>
+                </tr>
+                <tr>
+                  <td>Serial snapshot</td>
+                  <td class="num">123/123</td>
+                  <td>79 files / 0 hits</td>
+                  <td>76/76</td>
+                  <td class="num">1</td>
+                  <td>Pre-live-loop audit state</td>
+                </tr>
+                <tr>
+                  <td>Closed-loop freeze</td>
+                  <td class="num">126/126</td>
+                  <td>—</td>
+                  <td>—</td>
+                  <td class="num">1</td>
+                  <td>+3 regression tests after live promotion</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>
+            Three adversarial harnesses checked the state machine from different angles at each stress revision:
+          </p>
+
+          <ul>
+            <li><strong>Forced-interruption stress test:</strong> <code>74</code> subprocess forced-exit interrupt points per revision. <code>69</code> converged cleanly to the expected business state, <code>5</code> ambiguous-delivery points routed to <code>dispatch_unconfirmed</code> human review, and <code>0</code> duplicate dispatches occurred.</li>
+            <li><strong>Routing and cooldown matrix:</strong> <code>1,024</code> combinations per revision (<code>64</code> ordered non-empty routes across <code>4</code> backends × <code>16</code> cooldown sets). Exactly <code>512</code> routed to primary, <code>360</code> overflowed to a healthy fallback, and <code>152</code> deferred when all backends were unavailable. Every case verified switch-back once cooldowns cleared.</li>
+            <li><strong>Concurrency and idempotency:</strong> <code>8</code> concurrent report processes plus <code>2</code> full local-gate harvests per revision. Lock conflicts retried cleanly with zero extra mutations to queue, checkpoint, or event records.</li>
+          </ul>
+
+          <h2>3. Constrain evolution to the exact AST grammar the verifier accepts</h2>
+
+          <p>
+            Offline robustness is necessary but not sufficient for a productive live loop. When a worker backend proposes candidate policy edits without knowing the verifier's exact syntax envelope, it burns daily budget producing expressions that fail parsing for avoidable reasons—helper calls, arithmetic operators, or hard-coded numeric thresholds.
+          </p>
+
+          <p>
+            During closed-loop hardening, we closed two practical gaps between the orchestrator and isolated worker workspaces:
+          </p>
+
+          <ul>
+            <li><strong>Inject the exact AST whitelist into the task brief.</strong> Before dispatching a generation wave, the orchestrator writes the parser's exact allowed grammar directly into the worker brief: ternary conditionals (<code>a if c else b</code>), boolean operators (<code>and</code>, <code>or</code>, <code>not</code>), comparisons (<code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>), exact parameter names, and only <code>bool</code> or <code>0</code> literals. It explicitly forbids arithmetic <code>BinOp</code>, calls (such as <code>min</code> or <code>max</code>), imports, subscripts, floats, and any non-zero integer literal (which triggers <code>BENCHMARK_LITERAL</code>). It also caps conditional expressions to fit the cyclomatic complexity budget and requires single-line ASCII at <code>&lt;= 256</code> characters.</li>
+            <li><strong>Discover timestamped receipts safely.</strong> Some isolated worker adapters write their output inside a timestamped subdirectory rather than the default receipt path. When the default path is absent, receipt polling scans the isolated workspace for timestamped receipt directories, rejects symlinks on both the parent directory and the file itself, and reads the latest valid candidate.</li>
+          </ul>
+
+          <p>
+            Both behaviors received dedicated regression tests—alongside the artifact-noise filter—bringing the milestone-freeze suite to <code>126/126</code> passing unit tests.
+          </p>
+
+          <h2>4. One verified closed-loop promotion: <code>gen1 → gen2</code></h2>
+
+          <p>
+            With grammar injection, receipt discovery, and strict integrity filtering in place, the live harness executed a verified evolution step from <code>gen1</code> to <code>gen2</code> (<code>outcome=gain</code>):
+          </p>
+
+          <ul>
+            <li><strong><code>composite_score</code> delta:</strong> <code>+0.5333</code> (exact <code>+0.5333333333333333</code>), reaching <strong><code>1.000</code></strong>.</li>
+            <li><strong>Mutation gate:</strong> <strong><code>8/8 KILLED</code></strong> (every injected mutant was caught by the verification suite).</li>
+            <li><strong>Out-of-distribution / property pass rate:</strong> <strong><code>1000/1000 OOD</code></strong>.</li>
+            <li><strong>Suite state at milestone freeze:</strong> <strong><code>126/126</code> unit tests passing</strong>.</li>
+          </ul>
+
+          <p>
+            The promoted policy consists of four single-line expressions—small enough to inspect in five seconds and constrained tightly enough to leave no room for hidden constants:
+          </p>
+
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Promoted policy predicates">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Policy predicate</th>
+                  <th scope="col">Promoted expression</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>validate_first()</code></td>
+                  <td><code>True</code></td>
+                </tr>
+                <tr>
+                  <td><code>restore_batch(failed)</code></td>
+                  <td><code>failed</code></td>
+                </tr>
+                <tr>
+                  <td><code>retry_delay(failures, transient)</code></td>
+                  <td><code>failures if transient else 0</code></td>
+                </tr>
+                <tr>
+                  <td><code>open_circuit(failures, limit)</code></td>
+                  <td><code>failures &gt;= limit</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>
+            Nothing about those expressions is glamorous, and that is the point. Under a strict AST whitelist, zero non-zero literals, and a mutation gate that kills weak approximations, the surviving policy collapses to the minimal rule set that generalizes across all <code>1000/1000</code> out-of-distribution checks.
+          </p>
+
+          <h2>5. Respect the plateau: why <code>gen3</code> stopped at <code>flat</code></h2>
+
+          <p>
+            The hardest discipline in an autonomous loop is knowing when <em>not</em> to run another wave.
+          </p>
+
+          <p>
+            After <code>gen2</code> reached <code>1.000</code>, the subsequent <code>gen3</code> wave returned <code>outcome=flat</code> (<code>consecutive_no_gain=1/2</code>), advancing the harness to <code>generation=3</code> with no promotion. At the live closure snapshot: <code>halted=false</code>, <code>in_flight=null</code>, <code>pending_verify=0</code>, <code>queued=0</code>, <code>runs_today=3/4</code>, <code>consecutive_no_gain=1/2</code>, and all <code>4</code> backends had cleared cooldowns.
+          </p>
+
+          <p>
+            It would be tempting to spend the remaining daily run (<code>3/4 → 4/4</code>) hoping <code>gen3</code> finds a cleaner rewrite. Checking the evaluator math rules that out:
+          </p>
+
+          <ul>
+            <li>Once <code>parent["holdout_score"] == 1</code>, the trend detector flags <code>holdout_saturated</code> and classifies any non-improving candidate as <code>STAGNATION</code> (or <code>OVERFIT_WARNING</code> if only <code>fixed_score</code> climbs or <code>complexity_ratio &gt; 1</code>).</li>
+            <li>The promotion gate rejects any candidate with <code>composite_score &lt;= parent["composite_score"]</code> (<code>NO_IMPROVEMENT</code>), so no further promotion is mathematically possible at <code>1.000</code>.</li>
+            <li>With <code>8/8 KILLED</code>, <code>1000/1000 OOD</code>, and a tight AST whitelist disallowing arithmetic and non-zero integer literals, the current evaluator has <strong>zero positive signal ceiling</strong>. Another wave can only burn the final daily budget slot and push <code>consecutive_no_gain</code> from <code>1</code> to <code>2</code>, tripping <code>halted_reason=no_gain</code>.</li>
+          </ul>
+
+          <p>
+            So the harness stays in <strong>clean plateau standby</strong> until the evaluator gains three genuinely harder benchmark classes:
+          </p>
+
+          <ol>
+            <li><strong>Non-saturated holdout failure modes:</strong> multi-step partial-commit and compensation ordering, idempotency replay under duplicate keys, and cascading downstream circuit-breaker recovery comparing correlated against independent failures.</li>
+            <li><strong>Continuous cost/latency trade-off scoring:</strong> differentiating policies beyond binary pass/fail—scoring backoff efficiency, retry-storm amplification, or recovery latency under bounded budgets (paired with controlled AST whitelist expansion only where arithmetic thresholds are justified).</li>
+            <li><strong>Adversarial and state-drift invariants:</strong> corrupt or stale checkpoint detection, clock-skewed cooldown expiry, and concurrent write-conflict recovery beyond single-call boolean/integer predicates.</li>
+          </ol>
+
+          <h2>What stays outside the guarantee</h2>
+
+          <p>
+            Passing <code>74</code> forced-exit interrupts, <code>1,024</code> routing matrices, and a <code>1.000</code> predicate promotion does not make an agent harness unconditionally autonomous. In fact, four real negative cases on the extended runtime path explicitly keep <strong>unattended status gated</strong> until resolved:
+          </p>
+
+          <ul>
+            <li><strong>Non-terminal receipts can hang indefinitely.</strong> A receipt that never reaches a terminal status stayed classified as <code>running</code> in simulation out to day <code>10</code> after only <code>1</code> adapter call.</li>
+            <li><strong>Missing pre-write target isolation corrupts shared paths.</strong> Without strict path separation before writing, an optional decision log could point to the same path as the queue and break subsequent parses.</li>
+            <li><strong>Dynamic logs inside static manifests break self-verification.</strong> Pinning a runtime-appended decision log (TSV) inside a static signed manifest meant appending <code>1</code> valid line flipped <code>manifest_ok()</code> from <code>true</code> to <code>false</code> and blocked the next gate.</li>
+            <li><strong>Secondary log writes are not yet idempotent or accurate under overflow.</strong> A duplicate deferral produced <code>1</code> bridged event but <code>2</code> log rows; an I/O error dropped a log line permanently; and an overflowed backend could be recorded under the primary backend name on gate failure.</li>
+          </ul>
+
+          <p>
+            Beyond those four open defects, two architectural boundaries remain permanently outside software-level proofs:
+          </p>
+
+          <ul>
+            <li><strong>No physical power-loss or external exactly-once guarantee.</strong> Subprocess crash tests simulate abrupt exits against the local filesystem; they cannot promise atomic behavior across power loss, storage firmware lies, or an external service that executes a request after a network timeout.</li>
+            <li><strong>Benchmark saturation is not general competence.</strong> Hitting <code>1.000</code> with <code>8/8 KILLED</code> and <code>1000/1000 OOD</code> proves optimality only inside the four-predicate AST envelope. It says nothing about open-ended reasoning, unbounded code edits, or multi-service operational judgment.</li>
+          </ul>
+
+          <h2>Takeaway</h2>
+
+          <p>
+            Self-improving agent loops become trustworthy only when most of the engineering goes into the walls, not the engine. Pin the verifier and AST gate fingerprints, model crashes and cooldowns as ordinary transitions, tell workers the exact grammar before they burn budget, and park the loop cleanly when the evaluator saturates. Progress you can audit—and plateaus you refuse to thrash through—outlast every flashy loop that hides its failure states.
+          </p>
+        </div>
+
+        <p class="note-footer"><a href="/">← Back to e4symp</a></p>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
