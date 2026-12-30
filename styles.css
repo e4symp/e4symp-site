@@ -244,7 +244,8 @@ a:hover {
 }
 
 a:focus-visible,
-pre:focus-visible {
+pre:focus-visible,
+.table-wrap:focus-visible {
   outline: 2px solid var(--theme-text);
   outline-offset: 2px;
 }
@@ -310,6 +311,51 @@ pre:focus-visible {
 
 .note-body pre code {
   font-size: inherit;
+}
+
+.note-body .table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 0 1.25em;
+}
+
+.note-body table {
+  width: 100%;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+  font-size: 0.88em;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.note-body th,
+.note-body td {
+  padding: 0.55em 0.7em;
+  border-bottom: 1px solid var(--theme-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.note-body th {
+  font-weight: var(--font-weight-semibold);
+  border-top: 1px solid var(--theme-border);
+  white-space: nowrap;
+}
+
+.note-body th.num,
+.note-body td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.note-body th:first-child,
+.note-body td:first-child {
+  padding-left: 0;
+}
+
+.note-body th:last-child,
+.note-body td:last-child {
+  padding-right: 0;
 }
 
 .note-footer {

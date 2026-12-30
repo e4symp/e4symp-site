@@ -10,6 +10,7 @@ Plain HTML and one external stylesheet. No JavaScript, no frameworks, no third-p
 index.html                 home: intro, focus, notes, verified profiles
 styles.css                 all styling, including the CSS-only color mode switch
 notes/                     engineering notes (one directory per note)
+sitemap.xml                canonical XML sitemap for home and notes
 avatar.jpg                 public avatar, metadata stripped
 _headers  _redirects       Cloudflare Pages security headers and host redirects
 .well-known/security.txt   public security contact

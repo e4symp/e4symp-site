@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hardening a Fail-Closed Tool Guard: Five Lessons from 17 Parser Boundaries — e4symp</title>
+  <meta name="description" content="Five engineering lessons from auditing 17 shell, path, and JSON parser boundaries in a zero-dependency coding-agent PreToolUse guard (160 to 194 unit tests).">
+  <link rel="canonical" href="https://e4symp.com/notes/hardening-a-fail-closed-tool-guard/">
+  <meta property="og:title" content="Hardening a Fail-Closed Tool Guard: Five Lessons from 17 Parser Boundaries">
+  <meta property="og:description" content="Five engineering lessons from auditing 17 shell, path, and JSON parser boundaries in a zero-dependency coding-agent PreToolUse guard (160 to 194 unit tests).">
+  <meta property="og:url" content="https://e4symp.com/notes/hardening-a-fail-closed-tool-guard/">
+  <meta property="og:type" content="article">
+  <link rel="stylesheet" href="/styles.css?v=5">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="site-header-bar">
+      <a class="site-title" href="/">e4symp</a>
+      <span class="color-mode-switch">
+        <input type="checkbox" id="color-mode-toggle" class="color-mode-checkbox" aria-label="Invert system color scheme">
+        <label for="color-mode-toggle" class="color-mode-label" title="Toggle bright / dark mode"></label>
+      </span>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <article>
+      <div class="page-container">
+        <h1 class="note-title">Hardening a Fail-Closed Tool Guard: Five Lessons from 17 Parser Boundaries</h1>
+        <p class="note-meta">Engineering note · <time datetime="2026-12-30">2026-12-30</time></p>
+
+        <div class="note-body">
+          <p>
+            In an earlier note on <a href="/notes/fail-closed-tool-guards-for-coding-agents/">fail-closed tool guards</a>, the central claim was simple: a security boundary for a coding agent should sit outside the model, run deterministically, and resolve uncertainty to <code>deny</code>. Writing that gate is the first step. Finding where its own parser, path logic, and JSON decoder disagree with the host environment is the harder part.
+          </p>
+
+          <p>
+            During a recent hardening pass on <a href="https://github.com/e4symp/agent-guard"><code>e4symp/agent-guard</code></a>, we audited the <code>PreToolUse</code> boundary across shell tokenization, path resolution, and request decoding. The work consolidated 17 boundary categories—six in the shell parser, six in path and filesystem handling, and five in JSON and protocol validation—and expanded the test suite from 160 to 194 unit tests across 11 modified or added files (+592 / −112 lines), while keeping the implementation strictly on the Python 3.10+ standard library with zero third-party dependencies.
+          </p>
+
+          <p>
+            One clarification up front: those 17 categories are grouped by independent validation mechanism, not by exploitability. They mix false allows, false rejects, lexical inconsistencies, and resource caps. Treating every boundary bug as a headline vulnerability inflates the threat model and obscures the engineering. What follows are five concrete lessons from the pass, backed by the exact measurements from the verification run.
+          </p>
+
+          <h2>1. Quote removal can erase security context</h2>
+
+          <p>
+            Shell syntax assigns meaning to characters <em>before</em> quote removal. File descriptors are a clear example. In <code>2&gt;err.log</code>, the unquoted ASCII digit <code>2</code> immediately before <code>&gt;</code> is a file descriptor prefix. In <code>"2"&gt;out</code> or <code>\2&gt;out</code>, the digit is quoted or escaped, so the shell treats <code>2</code> as an ordinary word argument and redirects standard output instead.
+          </p>
+
+          <p>
+            If a guard strips quotes before classifying redirects—or re-reads tokens after quote removal—it destroys the distinction between an argument and a descriptor. In the original implementation, digits inside quotes or escapes could be swallowed as descriptor prefixes, and input descriptor state could be lost when evaluating interpreters.
+          </p>
+
+          <p>
+            The fix was to keep quote provenance intact through tokenization: only unquoted ASCII digits immediately preceding a redirect operator can identify a file descriptor, and descriptor-fed interpreter inputs are evaluated under the deny rules. The same principle applied to nested lexical scopes. Previously, a pre-scan for grouped commands and the main tokenizer could disagree on inner quotes and comments, causing valid inputs to fail. Running the same lexical logic at every nesting level, propagating pipe-input state into command substitutions (and resetting it on the next independent command), rejecting control characters, carriage returns, ambiguous unquoted whitespace, empty command segments, and unclosed brace groups, and restricting brace parameter expressions to simple identifiers closed the gap between how segments were split and how they were judged.
+          </p>
+
+          <p>
+            There is still a deliberate trade-off on the other side of quote removal. Because downstream path checks inspect words after quotes are stripped, quoted data that happens to resemble an expansion can still trigger a conservative denial. For a fail-closed pre-execution hook, rejecting an ambiguous literal is preferable to missing an unquoted expansion.
+          </p>
+
+          <h2>2. A directory name is a claim about identity</h2>
+
+          <p>
+            String matching inside a path guard has two opposite directions, and using the same rule for both is a mistake.
+          </p>
+
+          <p>
+            When <strong>denying</strong> access to sensitive or read-only paths, conservative matching fails safe. <code>agent-guard</code> normalizes protected names with Unicode NFC and <code>casefold()</code>, even on case-sensitive volumes. That can block more spellings than the underlying filesystem considers identical, which is an acceptable bias when protecting credentials or locked files.
+          </p>
+
+          <p>
+            When <strong>granting</strong> access under <code>restrict_to_cwd</code>, the burden of proof flips. A directory path string is only a claim about which directory an operand targets. In the previous revision, lexical roots and physical roots were cross-matched; combinations of symlinks and <code>..</code> could be misclassified, while two legitimate spellings of the same working directory could be falsely rejected.
+          </p>
+
+          <p>
+            The hardened path resolver enforces two invariants: symlinks are resolved before interpreting a following <code>..</code>, and the physical target must remain inside the resolved physical root. When a path uses a different case or Unicode spelling for the root directory, the guard does not guess from strings—it requires filesystem evidence via <code>os.path.samefile</code> that both spellings point to the same directory object.
+          </p>
+
+          <p>
+            We tested this directly on macOS arm64 on an APFS volume (verified with <code>df -T apfs .</code>). Inside a temporary directory, case-variant spellings as well as composed (NFC) and decomposed (NFD) accented directory names were confirmed by <code>samefile</code> to refer to the same directory, while the distinct-object rejection branch was verified using mocked <code>samefile</code> returns. Two caveats belong next to that result: this check has not yet been run on a real case-sensitive volume, on Linux, or on Python 3.10–3.12.
+          </p>
+
+          <p>
+            The rest of the path surface followed the same rule—verify both the literal claim and the resolved target:
+          </p>
+
+          <ul>
+            <li>Home-directory checks now inspect both literal (<code>~</code>, <code>$HOME</code>, <code>${HOME}</code>) and expanded forms, reject named-user expansions (<code>~user</code>), directory stacks, and missing or relative <code>HOME</code> values, and deny explicit <code>HOME</code> reassignments and unresolved dynamic file operands even when workspace confinement is relaxed.</li>
+            <li>Relative glob rules are also matched against the literal working directory so brackets in a directory name are not misinterpreted as glob character classes.</li>
+            <li>Brace expansion was rewritten from recursive to iterative, checking the 64-candidate cap <em>before</em> allocating the next batch so deeply nested brace inputs return a clean parse denial instead of hitting Python's recursion limit.</li>
+          </ul>
+
+          <h2>3. Budget the wire and the decoded tree separately</h2>
+
+          <p>
+            Limiting raw input size is necessary, not sufficient. <code>agent-guard</code> enforces a 1,000,000-byte cap on both the incoming request and the policy file, reading at most one extra byte on binary streams to detect overflow before passing anything to <code>json.loads</code>.
+          </p>
+
+          <p>
+            A one-megabyte wire budget stops a gigabyte stream, but it says nothing about the shape of the decoded object graph. A few kilobytes of valid JSON can contain 5,000 levels of nested brackets, a float whose exponent overflows to infinity, a multi-thousand-digit integer, or tens of thousands of small values stuffed inside unused metadata fields that the application logic never reads.
+          </p>
+
+          <p>
+            The hardened decoder budgets the decoded tree separately from the wire, and applies the budget to the entire structure—keys, values, and unused metadata alike:
+          </p>
+
+          <ul>
+            <li><strong>Container depth</strong>: at most 32 nested container levels (with decoder <code>RecursionError</code> caught and converted to a fail-closed denial).</li>
+            <li><strong>Value count</strong>: at most 10,000 values, including containers.</li>
+            <li><strong>String bytes</strong>: decoded strings, including object keys, share a 1,000,000-byte UTF-8 budget. Strict UTF-8 decoding rejects NUL bytes and unpaired surrogates while preserving valid multibyte text.</li>
+            <li><strong>Numeric bounds</strong>: non-finite floats (including exponent overflow) are rejected, and integers are capped at 640 decimal digits—consistent across both JSON input and the direct Python API.</li>
+            <li><strong>Envelope uniqueness</strong>: one flat call or one nested <code>toolCall</code> / <code>tool_call</code>, a single tool name and input alias (no silent priority picking across duplicate aliases), a consistent absolute <code>cwd</code>, and type-checked file fields.</li>
+          </ul>
+
+          <p>
+            To verify the boundary end-to-end rather than only in unit tests, we ran nine protocol probes against the real CLI. Normal input was allowed before and after; empty input was denied before and after. The remaining seven probes—invalid UTF-8, unpaired surrogates, oversized bytes, 5,000-level nesting, float exponent overflow, conflicting alias fields, and invalid file-field types—all shifted from allowed to <code>deny/malformed_request</code>. Every probe exited with status <code>0</code>, wrote nothing to <code>stderr</code>, and emitted a valid <code>PreToolUse</code> JSON response.
+          </p>
+
+          <p>
+            One subtle boundary remains documented in <a href="https://github.com/e4symp/agent-guard/blob/main/THREAT_MODEL.md"><code>THREAT_MODEL.md</code></a>: byte limits run <em>before</em> JSON decoding, while tree limits run <em>after</em>. Callers using the direct Python API with a pre-decoded dictionary still get full tree validation, but they remain responsible for rejecting duplicate JSON keys during their own decoding step.
+          </p>
+
+          <h2>4. Run the new tests against the previous revision</h2>
+
+          <p>
+            A passing suite of <code>194/194</code> tests proves that the new code agrees with the new tests. On its own, it does not prove that the new tests actually discriminate between the old implementation and the hardened one.
+          </p>
+
+          <p>
+            Before declaring the pass complete, we dropped only the 34 newly added test methods onto the unmodified baseline commit (which already passed <code>160/160</code>). Counting strictly by test method—without double-counting subtests—the baseline broke down into three distinct buckets:
+          </p>
+
+          <ul>
+            <li><strong>27 test methods failed with assertion failures</strong>: cases where the previous revision produced a different allow/deny or parsing decision.</li>
+            <li><strong>1 test method raised an unhandled parser error</strong>: an exception path that now resolves cleanly to fail-closed rejection.</li>
+            <li><strong>6 test methods passed on both revisions</strong>: positive controls and regression guards covering valid quoting, escapes, backslash continuations, legitimate file aliases, templates, and ordinary scripts.</li>
+          </ul>
+
+          <p>
+            After applying the hardening patch, all <code>34/34</code> new methods passed (<code>194/194</code> total, zero skips), verified both on the working tree and after replaying the patch cleanly onto the baseline commit under Python 3.13.7 (3.295 s and 3.285 s) and Python 3.15.3 (3.450 s). Although the baseline suite took 3.747 s on the same machine, that difference reflects ordinary local runtime jitter rather than a suite-wide speedup. Reporting assertion failures, unhandled errors, and passing controls separately is what makes a regression suite falsifiable.
+          </p>
+
+          <h2>5. Time the boundary the user crosses</h2>
+
+          <p>
+            In-process microbenchmarks are useful for catching algorithmic regressions, but they rarely measure the latency a developer actually feels. In practice, a <code>PreToolUse</code> hook runs as a fresh CLI process on every tool call.
+          </p>
+
+          <p>
+            To measure both false positives and latency honestly, we built a 25-command development corpus spanning five categories—five commands each for <code>git status</code>, <code>pytest</code>, <code>ls</code>, Python scripts, and Node scripts. Policy disclosure matters before quoting a false-positive rate: the repository's shipped example policy explicitly authorizes the first four categories (<code>20/20</code> allowed) and does not list <code>node</code> (<code>5/5</code> denied by policy). For the benchmark, we added <code>node</code> to a temporary policy while leaving all other rules unchanged. Under that authorized policy, both the baseline and hardened versions produced <strong>0/25 false positives</strong>—counting any unexpected <code>ask</code> or <code>deny</code>—across every timed invocation. That number applies strictly to this corpus and policy.
+          </p>
+
+          <p>
+            Both modes were timed with <code>time.perf_counter_ns()</code> after a 25-command warmup round: 40 sequential rounds in-process (1,000 samples per revision) and 4 sequential rounds as a fresh CLI process (100 samples per revision). P50 is the median; P95 is the nearest-rank value on the sorted samples.
+          </p>
+
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Latency benchmark results">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Measurement boundary</th>
+                  <th scope="col" class="num">Samples / rev</th>
+                  <th scope="col" class="num">Baseline P50 / P95</th>
+                  <th scope="col" class="num">Hardened P50 / P95</th>
+                  <th scope="col" class="num">Hardened max</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>In-process <code>decide_safe</code> (policy loaded)</td>
+                  <td class="num">1,000</td>
+                  <td class="num">0.297 / 0.430 ms</td>
+                  <td class="num">0.194 / 0.268 ms</td>
+                  <td class="num">0.441 ms</td>
+                </tr>
+                <tr>
+                  <td>Fresh CLI process (interpreter, policy load, I/O, exit)</td>
+                  <td class="num">100</td>
+                  <td class="num">59.461 / 65.123 ms</td>
+                  <td class="num">61.602 / 67.055 ms</td>
+                  <td class="num">71.323 ms</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>
+            All 1,100 timed calls per revision completed with zero unexpected <code>ask</code> or <code>deny</code> decisions. These measurements come from a single machine with warm OS file caches, exclude host scheduling and downstream command execution time, and do not establish a causal explanation for the ~2.14 ms median CLI delta.
+          </p>
+
+          <p>
+            The engineering takeaway is straightforward: the parser, path normalizer, and JSON tree validator take roughly <code>0.2 ms</code> in-process, while spawning a fresh Python interpreter takes roughly <code>62 ms</code>—more than two orders of magnitude higher. Tightening 17 parser and protocol boundaries barely moved the user-visible latency because process startup dominates the boundary the user actually crosses.
+          </p>
+
+          <h2>What stays outside the guarantee</h2>
+
+          <p>
+            Hardening the parser does not turn a pre-execution hook into a sandbox. Static inspection still cannot predict runtime variable expansion, follow hard links, prevent time-of-check-to-time-of-use path swaps after inspection, bound filesystem latency or policy regex runtime, or inspect arbitrary I/O performed inside an allowed script or binary. Actions split across multiple individually permitted calls also remain outside the guarantee.
+          </p>
+
+          <p>
+            The right mental model is unchanged: pair a small, deterministic, fail-closed <code>PreToolUse</code> gate with least-privilege OS permissions, container or VM isolation, and a host timeout. The full threat model, patch history, and test suite live in <a href="https://github.com/e4symp/agent-guard"><code>e4symp/agent-guard</code></a>.
+          </p>
+        </div>
+
+        <p class="note-footer"><a href="/">← Back to e4symp</a></p>
+      </div>
+    </article>
+  </main>
+</body>
+</html>

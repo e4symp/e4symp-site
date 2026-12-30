@@ -1,19 +1,28 @@
 """Offline regression checks for this static site. Run with python3 -B."""
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+import hashlib
 from html.parser import HTMLParser
 from ipaddress import ip_address
 import os
 from pathlib import Path
 import re
 from urllib.parse import unquote, urljoin, urlsplit
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = "https://e4symp.com"
-NOTE = "/notes/fail-closed-tool-guards-for-coding-agents/"
-TITLE = "Fail-Closed Tool Guards for Coding Agents: Why Deny-by-Default Beats Prompt Rules"
+NOTE1 = "/notes/open-sourcing-a-canonical-identity-site/"
+TITLE1 = "Open-Sourcing a Canonical Identity Site: Brand Isolation, Sanitization, and Restraint"
+NOTE2 = "/notes/fail-closed-tool-guards-for-coding-agents/"
+TITLE2 = "Fail-Closed Tool Guards for Coding Agents: Why Deny-by-Default Beats Prompt Rules"
+NOTE3 = "/notes/hardening-a-fail-closed-tool-guard/"
+TITLE3 = "Hardening a Fail-Closed Tool Guard: Five Lessons from 17 Parser Boundaries"
 GUARD = "https://github.com/e4symp/agent-guard"
+THREAT_MODEL = "https://github.com/e4symp/agent-guard/blob/main/THREAT_MODEL.md"
+SITEMAP = "/sitemap.xml"
 SECURITY = "/.well-known/security.txt"
+STYLESHEET = "/styles.css?v=5"
 
 
 def check(ok, message):
@@ -55,11 +64,13 @@ class Page(HTMLParser):
         super().__init__()
         self.path = path
         self.stack = []
+        self.div_regions = []
         self.tags = Counter()
         self.ids = set()
         self.refs = []
         self.urls = []
         self.links = {}
+        self.note_links = []
         self.active_link = None
         self.heading = 0
         self.title = ""
@@ -80,7 +91,7 @@ class Page(HTMLParser):
         self.tags["doctype"] += 1
 
     def handle_starttag(self, tag, attrs):
-        self.require(tag in "html head meta title link body header a div span input label main article section h1 h2 h3 h4 h5 h6 p ul li strong em code pre time".split(), "unexpected element")
+        self.require(tag in "html head meta title link body header a div span input label main article section h1 h2 h3 h4 h5 h6 p ul li strong em code pre time table thead tbody tr th td".split(), "unexpected element")
         a = dict(attrs)
         self.require(len(a) == len(attrs) and not any(k.startswith("on") or k in
                      ("style", "ping", "src", "srcset", "http-equiv", "background") for k in a), "unsafe attribute")
@@ -105,12 +116,14 @@ class Page(HTMLParser):
             if tag == "link":
                 rel = a.get("rel")
                 expected = {"canonical": SITE + self.path.removesuffix("index.html"),
-                            "stylesheet": "/styles.css?v=4"}
+                            "stylesheet": STYLESHEET}
                 self.require(rel in expected and url == expected[rel], "resource or canonical")
                 self.tags[rel] += 1
             else:
                 self.active_link = url
                 self.links.setdefault(url, [])
+                if url.startswith("/notes/"):
+                    self.note_links.append(url)
             if a.get("target") == "_blank":
                 self.require({"noopener", "noreferrer"} <= set(a.get("rel", "").split()), "external rel")
         if re.fullmatch("h[1-6]", tag):
@@ -124,12 +137,27 @@ class Page(HTMLParser):
             self.require(a.get("type") == "checkbox" and a.get("aria-label"), "theme control")
         if tag == "pre":
             self.require(a.get("tabindex") == "0" and a.get("aria-label"), "scroll region")
+        if tag == "div":
+            is_table_region = (
+                "table-wrap" in a.get("class", "").split()
+                and a.get("tabindex") == "0"
+                and a.get("role") == "region"
+                and bool(a.get("aria-label"))
+            )
+            self.div_regions.append(is_table_region)
+        if tag == "table":
+            self.require(self.stack[-1:] == ["div"] and bool(self.div_regions and self.div_regions[-1]), "table scroll region")
+        if tag == "th":
+            self.require(a.get("scope") in ("col", "row"), "th scope")
         if tag not in ("meta", "link", "input"):
             self.stack.append(tag)
 
     def handle_endtag(self, tag):
         if tag == "a":
             self.active_link = None
+        if tag == "div":
+            self.require(bool(self.div_regions), "div region stack")
+            self.div_regions.pop()
         self.require(self.stack and self.stack.pop() == tag, "unbalanced tags")
 
     def handle_data(self, data):
@@ -168,14 +196,70 @@ def verify_pages(files):
                 page.require(path in pages and unquote(url.fragment) in pages[path].ids, "broken anchor")
                 anchors += 1
     print(f"PASS links: {local} local references including {anchors} fragments, 0 broken; {external} external links not fetched")
-    home, note = pages["/index.html"], pages[NOTE + "index.html"]
-    check(home.links.get(NOTE) == [TITLE] and note.h1 == TITLE, "essay index")
-    check(GUARD in home.urls and note.urls.count(GUARD) == 2 and "/" in note.urls, "essay links")
-    check(all(s in "".join(home.words) for s in ("Zero-dependency", "supply-chain", "160 unit tests")), "Build")
-    body = "".join(note.words)
-    check(note.tags["h2"] == 6 and note.tags["li"] == 7 and body.count("160 unit tests") == 1
-          and not re.search(r"62 unit tests|draft|router note", read(note.path), re.I), "essay content")
-    print("PASS Essay #2: index, Build, 6 sections, 7 list items, 160 unit tests, project links")
+
+    home = pages["/index.html"]
+    note1 = pages[NOTE1 + "index.html"]
+    note2 = pages[NOTE2 + "index.html"]
+    note3 = pages[NOTE3 + "index.html"]
+
+    check(home.note_links == [NOTE3, NOTE2, NOTE1], "essay index order")
+    check(home.links.get(NOTE1) == [TITLE1] and note1.h1 == TITLE1, "essay 1 index")
+    check(home.links.get(NOTE2) == [TITLE2] and note2.h1 == TITLE2, "essay 2 index")
+    check(home.links.get(NOTE3) == [TITLE3] and note3.h1 == TITLE3, "essay 3 index")
+    check(all(s in "".join(home.words) for s in ("Zero-dependency", "supply-chain", "194 unit tests")), "Build")
+
+    check(GUARD in home.urls and note2.urls.count(GUARD) == 2 and "/" in note2.urls, "essay 2 links")
+    body2 = "".join(note2.words)
+    check(note2.tags["h2"] == 6 and note2.tags["li"] == 7 and body2.count("160 unit tests") == 1
+          and not re.search(r"62 unit tests|draft|router note", read(note2.path), re.I), "essay 2 content")
+    print("PASS Essay #2: index, 6 sections, 7 list items, 160 unit tests baseline, project links")
+
+    check(NOTE2 in note3.urls and note3.urls.count(GUARD) == 2
+          and note3.urls.count(THREAT_MODEL) == 1 and "/" in note3.urls, "essay 3 links")
+    body3 = "".join(note3.words)
+    expected_facts = (
+        "17 boundary categories",
+        "160 to 194 unit tests",
+        "+592 / −112 lines",
+        "1,000,000-byte",
+        "640 decimal digits",
+        "27 test methods failed with assertion failures",
+        "1 test method raised an unhandled parser error",
+        "6 test methods passed on both revisions",
+        "0/25 false positives",
+        "0.297 / 0.430 ms",
+        "0.194 / 0.268 ms",
+        "0.441 ms",
+        "59.461 / 65.123 ms",
+        "61.602 / 67.055 ms",
+        "71.323 ms",
+    )
+    check(note3.tags["h2"] == 6 and note3.tags["li"] == 11
+          and note3.tags["table"] == 1 and note3.tags["th"] == 5 and note3.tags["tr"] == 3
+          and all(fact in body3 for fact in expected_facts)
+          and not re.search(r"draft|router note|todo|tbd", read(note3.path), re.I), "essay 3 content")
+    print("PASS Essay #3: index, Build (194 unit tests), 6 sections, 11 list items, benchmark table, cross-links")
+    return pages
+
+
+def verify_sitemap(pages):
+    raw = read(SITEMAP)
+    check(raw.startswith('<?xml version="1.0" encoding="UTF-8"?>')
+          and not re.search(r"<!(?:DOCTYPE|ENTITY)", raw, re.I), "sitemap XML prologue")
+    ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+    root = ET.fromstring(raw)
+    check(root.tag == ns + "urlset", "sitemap root")
+    locs = []
+    for entry in root:
+        check(entry.tag == ns + "url", "sitemap url element")
+        children = {child.tag: (child.text or "").strip() for child in entry}
+        check(set(children) == {ns + "loc", ns + "lastmod"} and len(children) == len(list(entry)), "sitemap fields")
+        loc = children[ns + "loc"]
+        date.fromisoformat(children[ns + "lastmod"])
+        locs.append(loc)
+    expected = {SITE + p.removesuffix("index.html") for p in pages}
+    check(len(locs) == len(set(locs)) and set(locs) == expected, "sitemap canonical parity")
+    print(f"PASS sitemap: {len(locs)} canonical URLs, 1:1 HTML parity, valid ISO lastmod dates")
 
 
 def fields(lines):
@@ -208,12 +292,18 @@ def verify_headers():
     expected = {k + " 'none'" for k in "default-src script-src object-src connect-src frame-ancestors base-uri form-action".split()}
     expected.update({"style-src 'self'", "img-src 'self'"})
     check(len(csp) == len(expected) and {x.strip() for x in csp} == expected, "CSP")
-    check(set(rules) == {"/*", "/", "/index.html", "/notes/*", "/styles.css", "/*.jpg", SECURITY}, "header routes")
+    check(set(rules) == {"/*", "/", "/index.html", "/notes/*", "/styles.css", "/*.jpg", SITEMAP, SECURITY}, "header routes")
+    typed_routes = {
+        SITEMAP: "application/xml; charset=utf-8",
+        SECURITY: "text/plain; charset=utf-8",
+    }
     for route, values in rules.items():
         if route != "/*":
             cache = "public, max-age=604800" if route == "/*.jpg" else "public, max-age=0, must-revalidate"
-            check(values.get("cache-control") == cache and set(values) == ({"content-type", "cache-control"} if route == SECURITY else {"cache-control"}), "cache or override")
-    check(rules[SECURITY]["content-type"] == "text/plain; charset=utf-8", "security MIME")
+            expected_keys = {"content-type", "cache-control"} if route in typed_routes else {"cache-control"}
+            check(values.get("cache-control") == cache and set(values) == expected_keys, "cache or override")
+            if route in typed_routes:
+                check(values["content-type"] == typed_routes[route], route + " MIME")
     contact = fields(read(SECURITY).splitlines())
     check(contact["canonical"] == SITE + SECURITY and contact["contact"] == "https://github.com/e4symp", "security contact")
     expires = datetime.strptime(contact["expires"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -224,7 +314,7 @@ def verify_headers():
 def verify_css():
     css = re.sub(r"/\*.*?\*/", "", read("styles.css"), flags=re.S)
     check(not re.search(r"url\s*\(|@import|@font-face|image-set\(|\\(?!2022)", css, re.I), "CSS resource")
-    for rule in ("overflow-x: auto", "overflow-wrap: anywhere", ":focus-visible", "prefers-reduced-motion"):
+    for rule in ("overflow-x: auto", "overflow-wrap: anywhere", ":focus-visible", "prefers-reduced-motion", "tabular-nums"):
         check(rule in css, "CSS " + rule)
     print("PASS resources: 0 scripts, 0 external embeds, 0 CSS fetches")
     colors = dict(re.findall(r"--color-([\w-]+): #([0-9a-f]{6});", css))
@@ -239,8 +329,25 @@ def verify_css():
         lo, hi = sorted((luminance(bg), luminance(fg)))
         ratios.append((hi + .05) / (lo + .05))
     check(min(ratios) >= 4.5, "contrast")
-    print("PASS CSS: wrapping, scrolling, focus, reduced motion; palette contrast (body/light secondary/dark secondary)",
+    print("PASS CSS: wrapping, scrolling, focus, reduced motion, tables; palette contrast (body/light secondary/dark secondary)",
           " / ".join(f"{r:.2f}:1" for r in ratios))
+
+
+def verify_checksums(files):
+    manifest = ROOT / "SHA256SUMS.txt"
+    check(manifest.is_file(), "missing SHA256SUMS.txt")
+    recorded = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        digest, sep, rel = line.partition("  ")
+        check(sep and re.fullmatch(r"[0-9a-f]{64}", digest) and rel not in recorded, "SHA256SUMS format")
+        recorded[rel] = digest
+    expected_rels = {f.relative_to(ROOT).as_posix() for f in files}
+    check(set(recorded) == expected_rels, "SHA256SUMS file coverage")
+    for f in sorted(files):
+        rel = f.relative_to(ROOT).as_posix()
+        digest = hashlib.sha256(f.read_bytes()).hexdigest()
+        check(recorded[rel] == digest, "SHA256 mismatch " + rel)
+    print(f"PASS checksums: {len(recorded)} files verified against SHA256SUMS.txt")
 
 
 if __name__ == "__main__":
@@ -250,11 +357,13 @@ if __name__ == "__main__":
             continue
         check(not f.is_symlink(), "unexpected symlink")
         if f.is_file():
-            check(f.suffix in {"", ".css", ".html", ".jpg", ".md", ".py", ".txt"}
+            check(f.suffix in {"", ".css", ".html", ".jpg", ".md", ".py", ".txt", ".xml"}
                   and not f.name.startswith(".env"), "unexpected file type")
             files.add(f)
     privacy(files)
-    verify_pages(files)
+    pages = verify_pages(files)
+    verify_sitemap(pages)
     verify_headers()
     verify_css()
-    print("PASS 7/7 offline checks")
+    verify_checksums(files)
+    print("PASS 10/10 offline checks")
