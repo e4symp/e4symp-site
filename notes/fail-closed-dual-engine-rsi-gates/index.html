@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fail-Closed Orchestration for Self-Improving Agent Loops: Crash Points, Cooldowns, and AST Locks — e4symp</title>
-  <meta name="description" content="Governing a multi-backend, self-improving policy harness with immutable verifiers, 74 forced-exit crash points, 1,024 routing/cooldown matrices, AST whitelists, and clean plateau standby.">
+  <meta name="description" content="Governing a multi-backend, self-improving policy harness with immutable verifiers, 74 forced-exit crash points, 1,024 routing and cooldown combinations, AST whitelists, and clean plateau standby.">
   <link rel="canonical" href="https://e4symp.com/notes/fail-closed-dual-engine-rsi-gates/">
   <meta property="og:title" content="Fail-Closed Orchestration for Self-Improving Agent Loops: Crash Points, Cooldowns, and AST Locks">
-  <meta property="og:description" content="Governing a multi-backend, self-improving policy harness with immutable verifiers, 74 forced-exit crash points, 1,024 routing/cooldown matrices, AST whitelists, and clean plateau standby.">
+  <meta property="og:description" content="Governing a multi-backend, self-improving policy harness with immutable verifiers, 74 forced-exit crash points, 1,024 routing and cooldown combinations, AST whitelists, and clean plateau standby.">
   <meta property="og:url" content="https://e4symp.com/notes/fail-closed-dual-engine-rsi-gates/">
   <meta property="og:type" content="article">
   <link rel="stylesheet" href="/styles.css?v=6">
@@ -134,7 +134,7 @@
                   <td>—</td>
                   <td>—</td>
                   <td class="num">1</td>
-                  <td>+3 regression tests after live promotion</td>
+                  <td>+3 regression tests during closed-loop hardening</td>
                 </tr>
               </tbody>
             </table>
@@ -150,7 +150,7 @@
             <li><strong>Concurrency and idempotency:</strong> <code>8</code> concurrent report processes plus <code>2</code> full local-gate harvests per revision. Lock conflicts retried cleanly with zero extra mutations to queue, checkpoint, or event records.</li>
           </ul>
 
-          <h2>3. Constrain evolution to the exact AST grammar the verifier accepts</h2>
+          <h2>3. Constrain evolution to the grammar and promotion rules the verifier enforces.</h2>
 
           <p>
             Offline robustness is necessary but not sufficient for a productive live loop. When a worker backend proposes candidate policy edits without knowing the verifier's exact syntax envelope, it burns daily budget producing expressions that fail parsing for avoidable reasons—helper calls, arithmetic operators, or hard-coded numeric thresholds.
@@ -161,8 +161,8 @@
           </p>
 
           <ul>
-            <li><strong>Inject the exact AST whitelist into the task brief.</strong> Before dispatching a generation wave, the orchestrator writes the parser's exact allowed grammar directly into the worker brief: ternary conditionals (<code>a if c else b</code>), boolean operators (<code>and</code>, <code>or</code>, <code>not</code>), comparisons (<code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>), exact parameter names, and only <code>bool</code> or <code>0</code> literals. It explicitly forbids arithmetic <code>BinOp</code>, calls (such as <code>min</code> or <code>max</code>), imports, subscripts, floats, and any non-zero integer literal (which triggers <code>BENCHMARK_LITERAL</code>). It also caps conditional expressions to fit the cyclomatic complexity budget and requires single-line ASCII at <code>&lt;= 256</code> characters.</li>
-            <li><strong>Discover timestamped receipts safely.</strong> Some isolated worker adapters write their output inside a timestamped subdirectory rather than the default receipt path. When the default path is absent, receipt polling scans the isolated workspace for timestamped receipt directories, rejects symlinks on both the parent directory and the file itself, and reads the latest valid candidate.</li>
+            <li><strong>Inject a conservative AST whitelist into the task brief.</strong> Before dispatching a generation wave, the orchestrator writes a conservative subset of the parser’s grammar into the worker brief: ternary conditionals (<code>a if c else b</code>), boolean operators (<code>and</code>, <code>or</code>, <code>not</code>), comparisons (<code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>), exact parameter names, and only <code>bool</code> or <code>0</code> literals, explicitly forbidding arithmetic <code>BinOp</code>, calls (such as <code>min</code> or <code>max</code>), imports, subscripts, floats, and any non-zero integer literal (which triggers <code>BENCHMARK_LITERAL</code>). Under the hood, three layers enforce distinct boundaries: the worker brief asks for Boolean values or zero, the AST parser accepts Boolean values and bounded integer literals from <code>0</code> through <code>8</code>, and the constitutional critic rejects integer literals except <code>0</code> inside <code>retry_delay</code>. Together, these checks exclude benchmark-specific numeric shortcuts from promoted policies, while capping conditional expressions for cyclomatic complexity and requiring single-line ASCII at <code>&lt;= 256</code> characters.</li>
+            <li><strong>Discover timestamped receipts safely.</strong> Some isolated worker adapters write their output inside a timestamped subdirectory rather than the default receipt path. When the default receipt is absent, polling selects the lexicographically last eligible receipt path beneath the isolated workspace, rejects symlinked directories and files, and validates the selected receipt against the dispatched task.</li>
           </ul>
 
           <p>
@@ -216,7 +216,7 @@
           </div>
 
           <p>
-            Nothing about those expressions is glamorous, and that is the point. Under a strict AST whitelist, zero non-zero literals, and a mutation gate that kills weak approximations, the surviving policy collapses to the minimal rule set that generalizes across all <code>1000/1000</code> out-of-distribution checks.
+            Nothing about those expressions is glamorous, and that is the point. Under the layered AST parser and constitutional critic checks (which exclude integer literals except <code>0</code> inside <code>retry_delay</code>) and a mutation gate that kills weak approximations, the surviving policy collapses to the minimal rule set that generalizes across all <code>1000/1000</code> out-of-distribution checks.
           </p>
 
           <h2>5. Respect the plateau: why <code>gen3</code> stopped at <code>flat</code></h2>
@@ -234,9 +234,9 @@
           </p>
 
           <ul>
-            <li>Once <code>parent["holdout_score"] == 1</code>, the trend detector flags <code>holdout_saturated</code> and classifies any non-improving candidate as <code>STAGNATION</code> (or <code>OVERFIT_WARNING</code> if only <code>fixed_score</code> climbs or <code>complexity_ratio &gt; 1</code>).</li>
+            <li>When the parent holdout score reaches <code>1.0</code> (<code>parent["holdout_score"] == 1</code>), the detector marks it saturated (<code>holdout_saturated</code>). Regressions trigger <code>COLLAPSE_RISK</code>. With holdout performance unchanged, <code>OVERFIT_WARNING</code> requires both a fixed-score improvement and a complexity ratio above <code>1</code>. Otherwise, the result is <code>STAGNATION</code>.</li>
             <li>The promotion gate rejects any candidate with <code>composite_score &lt;= parent["composite_score"]</code> (<code>NO_IMPROVEMENT</code>), so no further promotion is mathematically possible at <code>1.000</code>.</li>
-            <li>With <code>8/8 KILLED</code>, <code>1000/1000 OOD</code>, and a tight AST whitelist disallowing arithmetic and non-zero integer literals, the current evaluator has <strong>zero positive signal ceiling</strong>. Another wave can only burn the final daily budget slot and push <code>consecutive_no_gain</code> from <code>1</code> to <code>2</code>, tripping <code>halted_reason=no_gain</code>.</li>
+            <li>With <code>8/8 KILLED</code>, <code>1000/1000 OOD</code>, and a layered AST whitelist disallowing arithmetic and non-zero integer literals in promoted policies, the current evaluator has <strong>zero positive signal ceiling</strong>. A further successfully evaluated flat generation would exhaust the remaining daily slot and raise <code>consecutive_no_gain</code> from <code>1</code> to <code>2</code>, triggering <code>halted_reason=no_gain</code>.</li>
           </ul>
 
           <p>
@@ -252,13 +252,13 @@
           <h2>What stays outside the guarantee</h2>
 
           <p>
-            Passing <code>74</code> forced-exit interrupts, <code>1,024</code> routing matrices, and a <code>1.000</code> predicate promotion does not make an agent harness unconditionally autonomous. In fact, four real negative cases on the extended runtime path explicitly keep <strong>unattended status gated</strong> until resolved:
+            Passing <code>74</code> forced-exit interrupts, <code>1,024</code> routing and cooldown combinations, and a <code>1.000</code> predicate promotion does not make an agent harness unconditionally autonomous. In fact, four negative cases observed on the extended runtime paths at the audited revision explicitly keep <strong>unattended status gated</strong> until resolved:
           </p>
 
           <ul>
             <li><strong>Non-terminal receipts can hang indefinitely.</strong> A receipt that never reaches a terminal status stayed classified as <code>running</code> in simulation out to day <code>10</code> after only <code>1</code> adapter call.</li>
             <li><strong>Missing pre-write target isolation corrupts shared paths.</strong> Without strict path separation before writing, an optional decision log could point to the same path as the queue and break subsequent parses.</li>
-            <li><strong>Dynamic logs inside static manifests break self-verification.</strong> Pinning a runtime-appended decision log (TSV) inside a static signed manifest meant appending <code>1</code> valid line flipped <code>manifest_ok()</code> from <code>true</code> to <code>false</code> and blocked the next gate.</li>
+            <li><strong>Dynamic logs inside static manifests break self-verification.</strong> Pinning a runtime-appended decision log (TSV) inside a static SHA-256 checksum manifest meant appending <code>1</code> valid line flipped <code>manifest_ok()</code> from <code>true</code> to <code>false</code> and blocked the next gate.</li>
             <li><strong>Secondary log writes are not yet idempotent or accurate under overflow.</strong> A duplicate deferral produced <code>1</code> bridged event but <code>2</code> log rows; an I/O error dropped a log line permanently; and an overflowed backend could be recorded under the primary backend name on gate failure.</li>
           </ul>
 
@@ -268,7 +268,7 @@
 
           <ul>
             <li><strong>No physical power-loss or external exactly-once guarantee.</strong> Subprocess crash tests simulate abrupt exits against the local filesystem; they cannot promise atomic behavior across power loss, storage firmware lies, or an external service that executes a request after a network timeout.</li>
-            <li><strong>Benchmark saturation is not general competence.</strong> Hitting <code>1.000</code> with <code>8/8 KILLED</code> and <code>1000/1000 OOD</code> proves optimality only inside the four-predicate AST envelope. It says nothing about open-ended reasoning, unbounded code edits, or multi-service operational judgment.</li>
+            <li><strong>Benchmark saturation is not general competence.</strong> Reaching <code>1.000</code> establishes the maximum attainable score on the current evaluator and tested cases (<code>8/8 KILLED</code> and <code>1000/1000 OOD</code>). It does not establish general competence or optimality beyond those measurements.</li>
           </ul>
 
           <h2>Takeaway</h2>
